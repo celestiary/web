@@ -79,6 +79,8 @@ describe('layer mode anchors', () => {
 describe('layer mode origins', () => {
   it('allows the listed hosts and localhost on any port, nothing else', () => {
     expect(isAllowedOrigin('https://pablo-mayrgundter.github.io')).toBe(true)
+    expect(isAllowedOrigin('https://netmap.live')).toBe(true)
+    expect(isAllowedOrigin('https://netmap.live.evil.com')).toBe(false)
     expect(isAllowedOrigin('http://localhost:5173')).toBe(true)
     expect(isAllowedOrigin('http://127.0.0.1:5481')).toBe(true)
     expect(isAllowedOrigin('http://localhost.evil.com')).toBe(false)
@@ -90,6 +92,7 @@ describe('layer mode origins', () => {
   it('takes the host from ancestorOrigins, the referrer or ?host=, in that order, if allowed', () => {
     expect(hostOrigin({search: '?host=http://localhost:5481'})).toBe('http://localhost:5481')
     expect(hostOrigin({search: '', referrer: 'https://pablo-mayrgundter.github.io/netmap/?x'})).toBe('https://pablo-mayrgundter.github.io')
+    expect(hostOrigin({search: '', referrer: 'https://netmap.live/#view=globe'})).toBe('https://netmap.live')
     expect(hostOrigin({search: '?host=http://localhost:1', ancestors: ['http://localhost:5490'], referrer: 'http://localhost:2/'}))
         .toBe('http://localhost:5490')
     expect(hostOrigin({search: '?host=https://evil.com', referrer: 'https://evil.com/', ancestors: ['https://evil.com']})).toBeNull()

@@ -171,6 +171,7 @@ NetGL's call stream, in order with it.
   allow-list, `ALLOWED_ORIGINS` in `js/layer/origins.js`:
   - `https://pablo-mayrgundter.github.io`, `https://celestiary.org` and
     `https://celestiary.github.io`;
+  - `https://netmap.live`, NetMap's globe;
   - `http://localhost:*` and `http://127.0.0.1:*` for development;
   - more from `LAYER_ORIGINS` at build time, never at run time.
 

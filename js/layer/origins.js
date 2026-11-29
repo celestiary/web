@@ -13,6 +13,9 @@
  */
 export const ALLOWED_ORIGINS = [
   'https://pablo-mayrgundter.github.io',
+  // NetMap's globe draws the Orbits layer (netmap's src/orbits.js); it moved
+  // here from pablo-mayrgundter.github.io/netmap/, which now redirects.
+  'https://netmap.live',
   'https://celestiary.org',
   'https://celestiary.github.io',
   // exo.cafe's abode draws celestiary's sky (js/sky/, design/SkyGuest.md).
