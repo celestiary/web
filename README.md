@@ -7,16 +7,9 @@ their real scale, positions and brightness, at any date.
 
 **Try it at https://celestiary.org/**
 
-<table>
-  <tr>
-    <td width="50%"><a href="https://celestiary.org/"><img src="public/images/home/tonight.webp" alt="Tonight's sky"/></a><br/><b>Tonight's sky</b>: the stars over you tonight, from where you are.</td>
-    <td width="50%"><a href="https://celestiary.org/#sun/earth@-38.1501,-99.3434,12.104919Mm;t=now;cq=0.3284,-0.0652,-0.0081,0.9423;fov=45deg;s=alpoGF"><img src="public/images/home/earth.webp" alt="Earth"/></a><br/><b>Earth</b>: the day side as it is this minute, under the latest day's clouds.</td>
-  </tr>
-  <tr>
-    <td width="50%"><a href="https://celestiary.org/#sun@-50.7478,-141.4986,23.604464Gm;t=8873.409722jd;cq=0.376,-0.4341,0.206,0.7923;fov=5.5deg;s=alpoGxF;time:rate=64;layers:sun=euv"><img src="public/images/home/eruption.webp" alt="The Sun erupts"/></a><br/><b>The Sun erupts</b>: a coronal mass ejection lifts off, as a space observatory's cameras show it.</td>
-    <td width="50%"><a href="https://celestiary.org/#sun@27.7228,47.4569,30373373.135557Tm;t=9779.5692jd;cq=-0.436,0.7975,0.0666,0.4116;fov=45deg;ev=1.33;s=alovTF"><img src="public/images/home/gaia.webp" alt="Gaia's stars"/></a><br/><b>Gaia's stars</b>: a million stars and the Milky Way, from 3,200 light-years out.</td>
-  </tr>
-</table>
+<a href="https://celestiary.org/"><img src="screens/homepage-Dec-2026.webp" alt="Celestiary's homepage: search, and cards for tonight's sky, Earth, the Sun erupting and Gaia's stars"/></a>
+
+The homepage's cards open its current demos.
 
 ## By the numbers
 
