@@ -93,8 +93,7 @@ function listFrom(list) {
 
 
 /**
- * The guest page celestiary loads with `?cesium=iframe` and no
- * `cesiumGuest`: main's, deployed to cesium-portal's root; or a build's own,
+ * The guest page celestiary loads with no `cesiumGuest`: main's, deployed to cesium-portal's root; or a build's own,
  * CESIUM_GUEST_PAGE (esbuild/common.js), which a PR preview sets to its
  * guest's preview, under `pr-preview/pr-<n>/` there, so the two are of one
  * commit.
@@ -113,21 +112,24 @@ export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && 
  * globe's frames sRGB-encoded linear light, its imagery decoded before it is
  * lit (HDR.md, "Colour spaces"), where they were stored values, unencoded;
  * 5, a globe's light floor (bodies.js albedoFloor), which the host's decode
- * takes out (CESIUM.md, "The ground's light").
+ * takes out (CESIUM.md, "The ground's light"); 6, Earth's sea ice on the
+ * view's day (`view.seaIce`; seaIce.js), where before it had none.
  */
-export const GUEST_VERSION = 5
+export const GUEST_VERSION = 6
 
 
 /**
- * Whether the page asks for Cesium in a page of its own, and which: `?cesium=iframe`, and
- * `?cesiumGuest=<url>` for another copy (a local server, a preview), if allowed.
+ * Where Cesium runs: on a page of its own, the default since 2026-12-01
+ * (design/CesiumGuest.md), unless `?cesium=page` asks for this page;
+ * `?cesiumGuest=<url>` for another copy of the guest page (a local server, a
+ * preview), if allowed.  `?cesium=iframe`, the switch before, still works.
  *
  * @param {string} search location.search
  * @returns {?URL} The guest page, or null for Cesium on this page
  */
 export function guestOptions(search) {
   const params = new URLSearchParams(search ?? '')
-  if (params.get('cesium') !== 'iframe') {
+  if (params.get('cesium') === 'page') {
     return null
   }
   const asked = params.get('cesiumGuest')

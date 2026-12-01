@@ -7,6 +7,7 @@ import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
+import {guestSeaIce} from './seaIce.js'
 
 
 // The Cesium guest page (public/cesium-guest.html; design/CesiumGuest.md):
@@ -40,6 +41,10 @@ import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
 // (CesiumLayers._updateNewYork); its state goes back in the status.
 // `nycGuest`, `nycShadows` and `nycLean` are the host's options
 // (newYork.js newYorkOptions); `cesium:newYork {on: false}` frees it.
+//
+// Earth's sea ice: a view's `seaIce` is the day the host's map shows and
+// whether it's shown, and this page fetches that day from GIBS and draws it
+// as the host's own Cesium does (seaIce.js).
 //
 // The host's origin comes from location.ancestorOrigins, else the referrer,
 // else `host`, and must be on the allow-list (origins.js); nothing is sent
@@ -113,10 +118,20 @@ async function start() {
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.
   let endedAt = null
+  // The frame's time split (#312): from the view in to the day frame's
+  // postRender (Cesium's render, the calls' recording with it), and the time
+  // in the frame-ends (the batch's post: its structured clone).
+  let frameT0 = null
+  let cesiumMs = null
+  let postMs = 0
   // The part being rendered: null for the day frame, 'emission' for the
   // night lights' frame.
   let part = null
   const endFrame = () => {
+    const e0 = performance.now()
+    if (cesiumMs === null && frameT0 !== null) {
+      cesiumMs = e0 - frameT0
+    }
     const end = {...netgl.cesiumFrameEnd(body.widget.scene)}
     if (Number.isFinite(viewId)) {
       end.viewId = viewId
@@ -126,8 +141,12 @@ async function start() {
     }
     core.endFrame(end)
     endedAt = performance.now()
+    postMs += endedAt - e0
   }
   body.widget.scene.postRender.addEventListener(endFrame)
+
+  // Earth's sea ice, on the host's day (seaIce.js).
+  const seaIce = guestSeaIce()
 
   // New York, in this page's Cesium (Earth's): {status, city}, or null.
   const nycOptions = newYorkOptions(location.search)
@@ -205,8 +224,12 @@ async function start() {
     const t0 = performance.now()
     const receivedAt = performance.timeOrigin + t0
     endedAt = null
+    frameT0 = t0
+    cesiumMs = null
+    postMs = 0
     viewId = msg.viewId
     applyView(body, msg.view)
+    seaIce.apply(body, msg.view.seaIce)
     updateNewYork(msg.nyc === true, msg.view)
     try {
       body.widget.resize()
@@ -248,7 +271,7 @@ async function start() {
       night: Boolean(body.night),
       newYork: newYorkStatus(nyc),
       newYorkStep: nyc ? (nyc.status === 'ready' ? `stage, ${nyc.city?.stage?.chunks ?? 0} chunks left` : nyc.step) : null,
-      timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0},
+      timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0, cesiumMs, postMs},
     }
     const now = JSON.stringify(creditsOf(creditContainer))
     if (now !== credits) {
@@ -276,6 +299,6 @@ async function start() {
   // NetGL's handshake, which the host's receiver waits on and where the
   // wire is agreed; in place, so the door's anchor is nominal.
   core.announce({position: [0, 0, 0], normal: [0, 0, -1], up: [0, 1, 0], halfWidth: 1, halfHeight: 1})
-  window.cesiumGuest = {name, origin, guest, body}
+  window.cesiumGuest = {name, origin, guest, body, seaIce}
 }
 

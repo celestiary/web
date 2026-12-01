@@ -4,8 +4,10 @@ import * as netgl from '@pablo-mayrgundter/portal-netgl/core'
 import {ASTRO_UNIT_METER, DISPLAY_GAIN} from '../../shared.js'
 import {exposureAt, METER_EVERY_FRAMES, nightLightRadiance} from '../exposure.js'
 import {MeterCadence} from '../meterReadback.js'
-import CesiumLayers, {BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady} from './CesiumLayers.js'
-import GuestPages from './guestPages.js'
+import CesiumLayers, {
+  BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
+} from './CesiumLayers.js'
+import GuestPages, {guestWait} from './guestPages.js'
 import {sunlitShader} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -524,7 +526,69 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     expect(guests).toEqual(['earth', 'moon', 'mars'])
     // The guest pages' code, loaded with the first (none in the first load).
     expect(L.guests).toBeInstanceOf(GuestPages)
-    expect(L.bodies.moon).toEqual({status: 'loading'})
+    expect(L.bodies.moon).toEqual({status: 'loading', guest: true})
+  })
+
+  it('falls back to Cesium on this page for a body whose guest page fails', async () => {
+    const L = new CesiumLayers({})
+    L.guestPage = 'https://guest.example/cesium-guest.html'
+    const guests = []
+    L._loadGuest = (name) => {
+      guests.push(name)
+      L.bodies[name] = {status: 'loading', remote: true, iframe: {remove: () => guests.push(`${name} removed`)}}
+      return Promise.resolve()
+    }
+    await L._load('earth')
+    const warn = console.warn
+    console.warn = () => {}
+    try {
+      // It failed (its error, or no answer in time: GuestPages.load).
+      L._fail('earth', new Error('no answer'))
+    } finally {
+      console.warn = warn
+    }
+    expect(guests).toEqual(['earth', 'earth removed'])
+    // Gone, so the next frame loads it again, this time on this page.
+    expect(L.bodies.earth).toBeUndefined()
+    expect(L.guests.onPage.has('earth')).toBe(true)
+    const error = console.error
+    console.error = () => {}
+    try {
+      await L._load('earth')
+    } finally {
+      console.error = error
+    }
+    // Not the guest page again: on this page (no Cesium in tests, so it
+    // fails there, and a failure on this page is an error, as before).
+    expect(guests).toHaveLength(2)
+    expect(L.bodies.earth.status).toBe('error')
+  }, 30000)
+
+  it('sends Earth\'s sea ice: the day this page\'s map shows, and the \'W\' setting', () => {
+    const {L, body, posted} = setup()
+    let shown = true
+    L.ui.sceneManager = {seaIceShown: () => shown}
+    const map = {status: {date: null, ready: false}}
+    const earth = {name: 'earth', seaIce: {userData: {map: null}}}
+    const post = () => {
+      body.waiting = null
+      L._postGuestViews([{name: 'earth', node: earth}])
+      return posted.at(-1).view.seaIce
+    }
+    // Before the map's code is in, and before its first day.
+    expect(post()).toEqual({day: null, on: true})
+    earth.seaIce.userData.map = map
+    expect(post()).toEqual({day: null, on: true})
+    map.status = {date: '2026-04-14', ready: true}
+    expect(post()).toEqual({day: '2026-04-14', on: true})
+    shown = false
+    expect(post()).toEqual({day: '2026-04-14', on: false})
+    // A body without sea ice (a descriptor with none), and another body.
+    expect(L.guests._seaIceView({name: 'earth'})).toBe(null)
+    body.waiting = null
+    L.bodies.mars = {...body, receiver: {post: (msg) => posted.push(msg)}}
+    L._postGuestViews([{name: 'mars', node: {name: 'mars', seaIce: earth.seaIce}}])
+    expect('seaIce' in posted.at(-1).view).toBe(false)
   })
 
   it('sends nothing to a guest not yet ready, nor to a body on this page', () => {
@@ -603,6 +667,62 @@ describe('a guest page\'s night lights', () => {
     expect(body.drainedLights).toBe(true)
     // The page's own link: no body, always Cesium's.
     expect(L._replayConfig(() => null).screenFramebuffer()).toBe('day')
+  })
+
+  it('a second frame in one drain replaces the first\'s picture, not blended over it', () => {
+    // A late frame and the next land together: two day parts (and two
+    // lights parts) in one drain.  The screen's clears are depth only and
+    // its draws blend over, so the second part's target is cleared of the
+    // first's colour, with the replay's GL state left as it was.
+    const calls = []
+    const state = {fb: 'replay-fb', mask: [true, false, true, true], color: [0.1, 0.2, 0.3, 0.4], scissor: true}
+    const gl = {
+      DRAW_FRAMEBUFFER_BINDING: 'dfb', COLOR_WRITEMASK: 'mask', COLOR_CLEAR_VALUE: 'cc', SCISSOR_TEST: 'sc',
+      RASTERIZER_DISCARD: 'rd', DRAW_FRAMEBUFFER: 'DRAW', COLOR_BUFFER_BIT: 'COLOR',
+      getParameter: (p) => ({dfb: state.fb, mask: [...state.mask], cc: [...state.color]})[p],
+      isEnabled: (cap) => cap === 'sc' && state.scissor,
+      bindFramebuffer: (_, fb) => {
+        state.fb = fb
+        calls.push(`bind ${fb}`)
+      },
+      colorMask: (...m) => {
+        state.mask = m
+      },
+      clearColor: (...c) => {
+        state.color = c
+      },
+      enable: (cap) => cap === 'sc' && (state.scissor = true),
+      disable: (cap) => cap === 'sc' && (state.scissor = false),
+      clear: () => calls.push(`clear ${state.fb} ${state.mask.join()} ${state.color.join()} ${state.scissor}`),
+    }
+    const fbs = new Map()
+    const renderer = {getContext: () => gl, properties: {get: (rt) => ({__webglFramebuffer: fbs.get(rt)})}}
+    const L = withGuests(new CesiumLayers({renderer}))
+    const day = {}
+    const lights = {}
+    fbs.set(day, 'day').set(lights, 'lights')
+    L._cesiumTarget = () => day
+    L.guests.lightsTarget = () => lights
+    L.guests._prepareLights = () => {}
+    const body = {postedLights: true}
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 7})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 7, part: 'emission'})
+    // One frame: nothing cleared mid-replay.
+    expect(calls).toEqual([])
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 8})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 8, part: 'emission'})
+    expect(calls).toEqual([
+      'bind day', 'clear day true,true,true,true 0,0,0,0 false', 'bind replay-fb',
+      'bind lights', 'clear lights true,true,true,true 0,0,0,0 false', 'bind replay-fb',
+    ])
+    // The replay's state as it set it.
+    expect(state).toEqual({fb: 'replay-fb', mask: [true, false, true, true], color: [0.1, 0.2, 0.3, 0.4], scissor: true})
+    // The next drain starts afresh.
+    calls.length = 0
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 9})
+    expect(calls).toEqual([])
   })
 })
 
@@ -722,6 +842,8 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     const body = {name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
       receiver: {post: () => {}}}
     L.bodies.earth = body
+    // Two day frames in one drain clear the first's colour (no GL here).
+    L.guests._clearColor = () => {}
     L.guests.postViews([{name: 'earth', node}])
     const id = body.posted
     L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id})
@@ -907,6 +1029,18 @@ describe('a guest page\'s ground height at a landing place', () => {
 })
 
 
+describe('?cesiumWait', () => {
+  it('takes 0 as never waiting, and nothing else that isn\'t ms', () => {
+    expect(guestWait('0')).toBe(0)
+    expect(guestWait('45')).toBe(45)
+    expect(guestWait(null)).toBe(null)
+    expect(guestWait('')).toBe(null)
+    expect(guestWait('soon')).toBe(null)
+    expect(guestWait('-5')).toBe(null)
+  })
+})
+
+
 describe('a guest page\'s round trips, split', () => {
   it('into the view\'s way in, the guest\'s frame and the way back, on the shared clock', () => {
     const L = withGuests(new CesiumLayers({}))
@@ -929,6 +1063,34 @@ describe('a guest page\'s round trips, split', () => {
     expect(stats).toMatchObject({name: 'earth', origin: 'https://guest.example', frames: 3, inStep: 0.75, n: 1})
     expect(stats.guestMs).toEqual({mean: 7, p95: 7})
     expect(stats.waitMs).toEqual({mean: 7, p95: 9})
+  })
+
+  it('splits the guest\'s frame into Cesium\'s render and its post, and the way back by this page\'s own work', () => {
+    // #312, #313.  Posted at 1000, held (this page idle) from 1006, in at
+    // 1012: the guest got it at 1002 and took 7 ms (5 Cesium, 1.5 posting),
+    // so its frame was posted at 1009, waited 0 ms for this page (idle since
+    // 1006), and took 3 ms to come in.
+    const L = withGuests(new CesiumLayers({}))
+    const origin = performance.timeOrigin
+    const body = {remote: true, steps: {drawn: 1, inStep: 1}, frames: 1, trips: [],
+      trip: {viewId: 7, postedAt: 1000, landed: 1012, heldAt: 1006}}
+    L.bodies.earth = body
+    L.guests._splitTrip(body, {viewId: 7, timing: {receivedAt: origin + 1002, renderMs: 7, cesiumMs: 5, postMs: 1.5}})
+    expect(body.trips[0]).toMatchObject({cesiumMs: 5, postMs: 1.5})
+    expect(body.trips[0].hostBusyMs).toBeCloseTo(0, 6)
+    // A frame done before this page went idle (held from 1011): it waited
+    // 2 of its 3 ms back for this page's own work.
+    body.trip = {viewId: 8, postedAt: 1000, landed: 1012, heldAt: 1011}
+    L.guests._splitTrip(body, {viewId: 8, timing: {receivedAt: origin + 1002, renderMs: 7, cesiumMs: 5, postMs: 1.5}})
+    expect(body.trips[1].hostBusyMs).toBeCloseTo(2, 6)
+    // Not held (drawn after the wait ran out), or an older guest page: none.
+    body.trip = {viewId: 9, postedAt: 1000, landed: 1012, heldAt: null}
+    L.guests._splitTrip(body, {viewId: 9, timing: {receivedAt: origin + 1002, renderMs: 7}})
+    expect(body.trips[2]).toMatchObject({hostBusyMs: null, cesiumMs: null, postMs: null})
+    const [stats] = L.guestStats()
+    expect(stats.cesiumMs).toEqual({mean: 5, p95: 5})
+    expect(stats.postMs).toEqual({mean: 1.5, p95: 1.5})
+    expect(stats.hostBusyMs.p95).toBeCloseTo(2, 6)
   })
 
   it('takes a status only for the frame it follows', () => {

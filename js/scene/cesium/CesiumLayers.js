@@ -134,19 +134,20 @@ export default class CesiumLayers {
     // ?cesiumShadowDraws=1 draws on the shadow as before, to compare.
     this.shadowDraws = typeof location !== 'undefined' &&
       new URLSearchParams(location.search).get('cesiumShadowDraws') === '1'
-    // ?cesium=iframe: Earth's Cesium on a page of its own, on another
-    // origin, as a NetGL guest (design/CesiumGuest.md); ?cesiumGuest=<url>
-    // picks the page.  Null for Cesium on this page, the default.
+    // Cesium on a page of its own, on another origin, as a NetGL guest, by
+    // default (design/CesiumGuest.md); ?cesium=page for this page, and a
+    // body falls back to it when its guest page fails (GuestPages.fallBack).
+    // ?cesiumGuest=<url> picks the page.  Null for Cesium on this page, and
+    // with no page at all (tests).
     const search = typeof location === 'undefined' ? '' : location.search
-    this.guestPage = guestOptions(search)
+    this.guestPage = typeof location === 'undefined' ? null : guestOptions(search)
     // How long a frame waits for a guest's frame of its view before it's
-    // drawn with the last one in (?cesiumWait=ms; awaitingGuests).
-    // Short when a late frame can be corrected to the camera, as long as
-    // before the correction when it can't (GuestPages.postViews); a
-    // ?cesiumWait sets both.
-    const wait = Number(new URLSearchParams(search).get('cesiumWait'))
-    this.guestWaitMs = wait || GUEST_WAIT_MS
-    this.guestWaitUncorrectedMs = wait || GUEST_WAIT_UNCORRECTED_MS
+    // drawn with the last one in (awaitingGuests).  Short when a late frame
+    // can be corrected to the camera, as long as before the correction when
+    // it can't (GuestPages.postViews).
+    // ?cesiumWait sets both, when the guest pages load (GuestPages).
+    this.guestWaitMs = GUEST_WAIT_MS
+    this.guestWaitUncorrectedMs = GUEST_WAIT_UNCORRECTED_MS
     // A late frame from a guest page is composed for this frame's camera
     // (portal-netgl's host reprojection, named targets: GuestPages);
     // ?cesiumReproject=0 draws it as it was, to compare.
@@ -1314,10 +1315,10 @@ export default class CesiumLayers {
    * @param {string} name
    */
   async _load(name) {
-    if (this.guestPage) {
+    if (this.guestPage && !this.guests?.onPage.has(name)) {
       // Loading from now, as _loadGuest's body would say: beforeRender asks
       // for each body until it has one.
-      this.bodies[name] = {status: 'loading'}
+      this.bodies[name] = {status: 'loading', guest: true}
       this._publishStatus(name, 'loading')
       let GuestPages
       try {
@@ -1834,6 +1835,9 @@ export default class CesiumLayers {
    * @param {object} err
    */
   _fail(name, err) {
+    if (this.guests?.fallBack(name, err)) {
+      return
+    }
     if (this.bodies[name]?.status !== 'error') {
       console.error(`[cesium layer] ${name} failed; falling back to celestiary rendering`, err)
     }

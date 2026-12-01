@@ -50,6 +50,19 @@ latest day's clouds.
 - Epic: [#279](https://github.com/celestiary/web/issues/279) The interface: a design system, progressive reveal, phones and AR
 - Permalink: none
 
+### Smoother low over Earth: Cesium now draws on a page of its own
+
+Earth's detailed terrain and imagery (and the Moon's and Mars's) now come from Cesium running on a page of its
+own, beside celestiary's, so its work no longer slows celestiary's. Low over terrain while tiles stream in, the
+frame rate went from 28 to 37 on a laptop; high up, nothing changes. If that page can't load, Cesium runs inside
+celestiary's page as before.
+
+- Date: 2026-12-01
+- PR: [#391](https://github.com/celestiary/web/pull/391)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730113jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+
 ## November 2026
 
 ### Switch the Sun's view, and replay its eruptions

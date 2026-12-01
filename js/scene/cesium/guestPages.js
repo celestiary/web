@@ -19,6 +19,15 @@ export default class GuestPages {
   constructor(layers, version = 0) {
     this.layers = layers
     this.version = version
+    const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
+    // ?cesiumWait=ms sets both waits (CesiumLayers.guestWaitMs); 0 never
+    // waits: each frame is drawn with the guest's last frame in, corrected
+    // to the camera, and the next view goes when that one is in (#314).
+    const wait = guestWait(params.get('cesiumWait'))
+    if (wait !== null) {
+      layers.guestWaitMs = wait
+      layers.guestWaitUncorrectedMs = wait
+    }
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -31,6 +40,8 @@ export default class GuestPages {
     this._waits = []
     // requestGroundHeight's last request.
     this._heightId = 0
+    // The bodies whose guest page failed, on this page since (fallBack).
+    this.onPage = new Set()
   }
 
 
@@ -116,6 +127,42 @@ export default class GuestPages {
 
 
   /**
+   * Clear a target's colour to transparent in the middle of a replay (from
+   * beforeFrame, _onPart), leaving the GL state the replay set as it was:
+   * the draw framebuffer, the colour mask, the scissor, rasterizer discard
+   * and the clear colour.  Depth and stencil stay (the shell's stencil; each
+   * frame clears its own depth).
+   *
+   * @param {boolean} lights The lights' target, else Cesium's (the day frame's)
+   */
+  _clearColor(lights) {
+    const target = lights ? this.lightsTarget() : this.layers._cesiumTarget()
+    const {renderer} = this.layers.ui
+    const gl = renderer.getContext()
+    const framebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
+    const mask = gl.getParameter(gl.COLOR_WRITEMASK)
+    const color = gl.getParameter(gl.COLOR_CLEAR_VALUE)
+    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
+    const discard = gl.isEnabled(gl.RASTERIZER_DISCARD)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, renderer.properties.get(target).__webglFramebuffer)
+    gl.colorMask(true, true, true, true)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.disable(gl.RASTERIZER_DISCARD)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.clearColor(color[0], color[1], color[2], color[3])
+    if (discard) {
+      gl.enable(gl.RASTERIZER_DISCARD)
+    }
+    if (scissor) {
+      gl.enable(gl.SCISSOR_TEST)
+    }
+    gl.colorMask(mask[0], mask[1], mask[2], mask[3])
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer)
+  }
+
+
+  /**
    * Add a body's night lights' part, drained with its day frame, into the
    * scene's render, as the page's own (CesiumLayers._drawNightLights).
    *
@@ -151,7 +198,9 @@ export default class GuestPages {
     const page = L._guestPageUrl(name)
     const iframe = document.createElement('iframe')
     // Laid out at the frame's size, but not seen: the guest's Cesium sizes
-    // its canvas from its page (display: none would give it none).
+    // its canvas from its page (display: none would give it none).  Hidden
+    // costs nothing: visible behind the canvas, the M2's guest frames took
+    // as long (design/CesiumGuest.md, the split).
     Object.assign(iframe.style, {
       position: 'fixed', left: '0', top: '0', border: '0', visibility: 'hidden', pointerEvents: 'none', zIndex: '-1',
       width: `${L.ui.width}px`, height: `${L.ui.height}px`,
@@ -174,6 +223,13 @@ export default class GuestPages {
     }
     L.bodies[name] = body
     const own = () => L.bodies[name] === body
+    // A guest page that never answers (blocked, or its site down): Cesium on
+    // this page instead (CesiumLayers._fail).
+    setTimeout(() => {
+      if (L.bodies[name] === body && body.status === 'loading') {
+        L._fail(name, new Error(`no answer from ${page.origin} in ${GUEST_READY_MS / 1000} s`))
+      }
+    }, GUEST_READY_MS)
     const {renderer} = L.ui
     this._netgl = netgl
     body.receiver = netgl.makeNetGLHostReceiver({
@@ -208,6 +264,41 @@ export default class GuestPages {
 
 
   /**
+   * A body whose guest page failed, or never answered (load): Cesium on
+   * this page for it instead, from the next frame, which loads it
+   * (CesiumLayers.beforeRender, _load).  Once a body; a failure on this page
+   * is an error, as before (CesiumLayers._fail).
+   *
+   * @param {string} name
+   * @param {Error} err
+   * @returns {boolean} Whether it fell back
+   */
+  fallBack(name, err) {
+    const L = this.layers
+    const body = L.bodies[name]
+    if (!(body?.remote || body?.guest) || this.onPage.has(name)) {
+      return false
+    }
+    console.warn(`[cesium layer] ${name}'s guest page failed; Cesium on this page instead`, err)
+    this.onPage.add(name)
+    if (name === 'earth') {
+      L._freeNewYork()
+    }
+    body.credits?.remove()
+    body.iframe?.remove()
+    body.receiver?.stop?.()
+    delete L.bodies[name]
+    L._publishStatus(name, 'loading')
+    if (L.active.some((a) => a.name === name)) {
+      L._restore()
+      L.active = L.active.filter((a) => a.name !== name)
+      L._activeKey = null
+    }
+    return true
+  }
+
+
+  /**
    * Send this frame's view to each body drawn by a guest page, one view in
    * flight a body: the frame then waits for the guest's frame of it
    * (awaiting).  A body whose last view is still out gets none, and
@@ -228,6 +319,10 @@ export default class GuestPages {
     for (const {name, node} of remote) {
       const body = L.bodies[name]
       const view = L._guestViewOf(name, node)
+      // Earth's sea ice (_seaIceView): here, in this chunk, not the first load.
+      if (name === 'earth') {
+        view.seaIce = this._seaIceView(node)
+      }
       const [width, height] = view.size
       if (body.iframe.style.width !== `${width}px` || body.iframe.style.height !== `${height}px`) {
         body.iframe.style.width = `${width}px`
@@ -258,6 +353,30 @@ export default class GuestPages {
       // New York, drawn by the guest page's Cesium: the switch.
       const nyc = name === 'earth' ? L.newYork.enabled : undefined
       body.receiver.post({type: 'cesium:view', viewId, view, lights: body.postedLights, nyc})
+    }
+  }
+
+
+  /**
+   * Earth's sea ice for its guest page (cesium-guest/seaIce.js; CESIUM.md,
+   * "Sea ice"): the day this page's map shows, which the guest page fetches
+   * from GIBS itself and draws as this page's Cesium does, and whether it's
+   * shown (the 'W' setting).  The day, not the map's bytes: 41 KB of tiles
+   * from GIBS against 820 KB a day across the wire.  This page's map holds
+   * its day while the date runs or steps (SeaIceMap.update), so the guest's
+   * does too.
+   *
+   * @param {object} node Earth's rotating node
+   * @returns {?{day: ?string, on: boolean}} Null for a body with no sea ice;
+   *   the day is null until this page's map has one
+   */
+  _seaIceView(node) {
+    if (!node.seaIce) {
+      return null
+    }
+    return {
+      day: node.seaIce.userData.map?.status.date ?? null,
+      on: this.layers.ui.sceneManager?.seaIceShown?.() ?? true,
     }
   }
 
@@ -296,7 +415,11 @@ export default class GuestPages {
       body.steps.trips++
       body.steps.tripMs += landed - body.postedAt
       // Split when the frame's status (its timing) follows it in.
-      body.trip = {viewId: body.waiting, postedAt: body.postedAt, landed}
+      // When this page went idle waiting for it (ThreeUi._heldAt), if the
+      // frame was held: before that, a frame already in waits for this
+      // page's own work, not for the way back (#313).
+      const ui = this.layers.ui
+      body.trip = {viewId: body.waiting, postedAt: body.postedAt, landed, heldAt: ui._frameHeld ? ui._heldAt : null}
       body.waiting = null
       this.layers.ui.resumeFrame?.()
     }
@@ -314,6 +437,15 @@ export default class GuestPages {
    */
   _onPart(body, end) {
     body.parts = true
+    // A second frame's part in one drain (a late frame and the next, landed
+    // together): its picture replaces the first's.  Its screen is cleared
+    // only of depth and blended over (_replayConfig), so without this the
+    // second lay over the first, the ground's light and its distances (the
+    // alpha) doubled: a frame of bright ground after each late one, with
+    // ?cesium=iframe only (the page's own Cesium drains one frame).
+    if (isLights(end) ? body.drainedLights : body.drainedDay) {
+      this._clearColor(isLights(end))
+    }
     // What it carries for the correction, for the checks.
     body.lastEnd = {view: Boolean(end.viewMatrix), screenTargets: end.screenTargets?.length ?? null}
     // The last day frame's view and projection, or none: what a late
@@ -470,8 +602,16 @@ export default class GuestPages {
     body.trip = null
     const origin = performance.timeOrigin
     const toGuestMs = t.receivedAt - (origin + trip.postedAt)
-    const backMs = (origin + trip.landed) - (t.receivedAt + t.renderMs)
-    body.trips.push({tripMs: trip.landed - trip.postedAt, toGuestMs, guestMs: t.renderMs, backMs})
+    const guestDone = t.receivedAt + t.renderMs
+    const backMs = (origin + trip.landed) - guestDone
+    // The way back split (#313): the time the frame, posted, waited for this
+    // page to finish its own frame's work (its scene) and go idle, and the
+    // rest (the clone across, the receiver's dispatch and decode).
+    const hostBusyMs = !Number.isFinite(trip.heldAt) ? null : Math.max(0, Math.min(backMs, (origin + trip.heldAt) - guestDone))
+    body.trips.push({tripMs: trip.landed - trip.postedAt, toGuestMs, guestMs: t.renderMs, backMs, hostBusyMs,
+      // The guest's frame split (#312): Cesium's render with its recording,
+      // and the frame-ends' posts.
+      cesiumMs: Number.isFinite(t.cesiumMs) ? t.cesiumMs : null, postMs: Number.isFinite(t.postMs) ? t.postMs : null})
     if (body.trips.length > GUEST_STATS_N) {
       body.trips.shift()
     }
@@ -517,6 +657,12 @@ export default class GuestPages {
       toGuestMs: stat(b.trips.map((x) => x.toGuestMs)),
       guestMs: stat(b.trips.map((x) => x.guestMs)),
       backMs: stat(b.trips.map((x) => x.backMs)),
+      // The guest's frame split (#312) and the way back's (#313), where
+      // measured: Cesium's render and recording, the batch's post; the
+      // time a frame that was in waited for this page's own work.
+      cesiumMs: stat(b.trips.map((x) => x.cesiumMs).filter((x) => x !== null && x !== undefined)),
+      postMs: stat(b.trips.map((x) => x.postMs).filter((x) => x !== null && x !== undefined)),
+      hostBusyMs: stat(b.trips.map((x) => x.hostBusyMs).filter((x) => x !== null && x !== undefined)),
       waitMs: stat(this._waits),
       // Frames composed for a camera other than their view's (_correction),
       // and the replay's corrected draws.
@@ -593,6 +739,25 @@ export default class GuestPages {
     renderer.setRenderTarget(cesiumRT)
   }
 }
+
+
+/**
+ * @param {?string} param ?cesiumWait's value
+ * @returns {?number} The wait it asks for, ms, 0 included; null when none
+ *   or not a number of ms (the defaults then)
+ */
+export function guestWait(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const ms = Number(param)
+  return Number.isFinite(ms) && ms >= 0 ? ms : null
+}
+
+
+// How long a guest page has to answer (netgl:ready) before its body falls
+// back to Cesium on this page, ms: the guest loads Cesium as this page would.
+const GUEST_READY_MS = 45000
 
 
 // How many round trips, and waits, stats summarises.

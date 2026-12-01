@@ -462,7 +462,8 @@ async function runView(context, baseUrl, view, opts) {
     const requests = trackRequests(page)
     // Analytics: not needed, and a hang on it would hold the network busy.
     await page.route(/googletagmanager\.com/, (route) => route.abort())
-    await page.goto(`${baseUrl}${view.hash}`)
+    // Cesium on this page (?cesium=page): the check reads its widget.
+    await page.goto(`${baseUrl}?cesium=page${view.hash}`)
     await page.waitForFunction(() => window.c?.ui?.layers, null, {timeout: opts.timeout * 1000})
     // Force the layer fully on from the start: no crossfade to wait out.
     // A `freeze` view stops the clock now, not once settled: low over

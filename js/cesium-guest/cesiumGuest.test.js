@@ -1,13 +1,17 @@
 import {describe, expect, it} from 'bun:test'
 import {MAX_CREDITS, creditsOf, sanitizeCredits} from './credits.js'
 import {CESIUM_GUEST_HOSTS, DEFAULT_GUEST_PAGE, dataBase, guestOptions, guestPage} from './origins.js'
+import {guestSeaIce} from './seaIce.js'
+import {SEA_ICE_RGB} from '../scene/seaice/seaIceShader.js'
 import {hostOrigin} from '../layer/origins.js'
 
 
 describe('the guest page celestiary loads', () => {
-  it('is none without ?cesium=iframe', () => {
-    expect(guestOptions('')).toBe(null)
-    expect(guestOptions('?cesiumGuest=http://localhost:5491/')).toBe(null)
+  it('is the default, and none with ?cesium=page', () => {
+    expect(guestOptions('').href).toBe(DEFAULT_GUEST_PAGE)
+    expect(guestOptions('?cesium=page')).toBe(null)
+    expect(guestOptions('?cesium=page&cesiumGuest=http://localhost:5491/')).toBe(null)
+    expect(guestOptions('?cesiumGuest=http://localhost:5491/').href).toBe('http://localhost:5491/cesium-guest.html')
   })
 
   it('is the fork\'s Pages by default', () => {
@@ -95,5 +99,98 @@ describe('credits across the iframe', () => {
     expect(sanitizeCredits('nonsense')).toEqual([])
     expect(sanitizeCredits(Array.from({length: 100}, () => ({text: 'x'.repeat(1000)})))).toHaveLength(MAX_CREDITS)
     expect(sanitizeCredits([{text: 'x'.repeat(1000)}])[0].text).toHaveLength(300)
+  })
+})
+
+
+describe('Earth\'s sea ice on the guest page', () => {
+  // The map's module as the chunk has it, its map and layer faked.
+  const fakeModule = () => {
+    const calls = {loads: 0, shown: [], synced: []}
+    class FakeMap {
+      constructor() {
+        this.status = {date: null, ready: false}
+        this.version = 0
+        this.drawnCalls = 0
+      }
+
+      show(day) {
+        calls.shown.push(day)
+      }
+
+      drawn() {
+        this.drawnCalls++
+      }
+
+      gain() {
+        return 1
+      }
+    }
+    const load = () => {
+      calls.loads++
+      return Promise.resolve({default: FakeMap, syncSeaIceLayer: (body, map, on, rgb) => calls.synced.push({body, map, on, rgb})})
+    }
+    return {calls, load}
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it('loads nothing until a view asks for ice', async () => {
+    const {calls, load} = fakeModule()
+    const ice = guestSeaIce(load)
+    const body = {}
+    // Another body, or a host before GUEST_VERSION 6: no seaIce.
+    ice.apply(body, undefined)
+    ice.apply(body, null)
+    // The host's map has no day yet; or 'W' is off from the start.
+    ice.apply(body, {day: null, on: true})
+    ice.apply(body, {day: '2026-04-15', on: false})
+    await settle()
+    expect(calls.loads).toBe(0)
+    expect(ice.status()).toBe(null)
+  })
+
+  it('shows the host\'s day, on or off by the view, in the ice\'s colour', async () => {
+    const {calls, load} = fakeModule()
+    const ice = guestSeaIce(load)
+    const body = {}
+    ice.apply(body, {day: '2026-04-15', on: true})
+    ice.apply(body, {day: '2026-04-15', on: true})
+    await settle()
+    expect(calls.loads).toBe(1)
+    ice.apply(body, {day: '2026-04-15', on: true})
+    expect(calls.shown).toEqual(['2026-04-15'])
+    expect(calls.synced).toHaveLength(1)
+    const [first] = calls.synced
+    expect(first.body).toBe(body)
+    expect(first.on).toBe(true)
+    expect(first.rgb).toBe(SEA_ICE_RGB)
+    expect(first.map.drawnCalls).toBe(1)
+    // 'W' off: the layer synced off (alpha 0), no frame counted as drawn.
+    ice.apply(body, {day: '2026-04-16', on: false})
+    expect(calls.synced[1].on).toBe(false)
+    expect(first.map.drawnCalls).toBe(1)
+    expect(calls.shown).toEqual(['2026-04-15', '2026-04-16'])
+    expect(ice.status()).toMatchObject({version: 0, gain: 1})
+  })
+
+  it('keeps a failure out of the frame', async () => {
+    const load = () => Promise.resolve({default: class {
+      show() {
+        throw new Error('broken')
+      }
+    }, syncSeaIceLayer: () => {}})
+    const ice = guestSeaIce(load)
+    ice.apply({}, {day: '2026-04-15', on: true})
+    await settle()
+    const warn = console.warn
+    const warnings = []
+    console.warn = (...args) => warnings.push(args)
+    try {
+      ice.apply({}, {day: '2026-04-15', on: true})
+      ice.apply({}, {day: '2026-04-15', on: true})
+    } finally {
+      console.warn = warn
+    }
+    expect(warnings).toHaveLength(1)
   })
 })

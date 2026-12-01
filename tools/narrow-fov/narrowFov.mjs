@@ -76,7 +76,8 @@ await page.route(ION_HOSTS, async (route) => {
 const t0 = Date.now()
 const log = (...a) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0)}s]`, ...a)
 
-await page.goto(base + HASH)
+// Cesium on this page (?cesium=page): the script reads its widget.
+await page.goto(`${base}?cesium=page${HASH}`)
 await page.waitForFunction(() => window.c?.ui?.layers && window.c.firstTime === false, null, {timeout: 600000})
 // Wait for Earth's layer to be up, with ion terrain.
 await page.waitForFunction(() => {

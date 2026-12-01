@@ -247,8 +247,9 @@ async function runMode(browser, opts, mode, ports) {
   }
   const guest = `http://localhost:${ports.guest}/cesium-guest.html`
   const params = new URLSearchParams()
+  // Cesium's guest page is the default; 'page' asks for this page's own.
+  params.set('cesium', mode === 'iframe' ? 'iframe' : 'page')
   if (mode === 'iframe') {
-    params.set('cesium', 'iframe')
     params.set('cesiumGuest', guest)
     params.set('cesiumWait', String(opts.wait))
     if (opts.reproject === false) {

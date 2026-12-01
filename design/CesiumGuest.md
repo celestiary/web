@@ -1,9 +1,11 @@
 # Cesium as a cross-origin guest
 
-*Proposed 2026-10-24.  Phase 0 measured; phase 1 built: Earth's Cesium from
-the guest page, behind `?cesium=iframe` (below).*
+*Proposed 2026-10-24; phases 0 to 4 built.  **The default since
+2026-12-01**: every body's Cesium runs on a guest page, `?cesium=page` for
+Cesium on celestiary's own page, and a body whose guest page fails, or
+doesn't answer in 45 s, falls back to it (below, "The default").*
 
-**Decided (2026-10-24; hosting revised 2026-10-27):**
+**Decided (2026-10-24; hosting revised 2026-10-27; the default 2026-12-01):**
 - the guest is served from a site of its own, so it runs in a process of
   its own: pablo-mayrgundter/cesium-portal's Pages,
   `https://pablo-mayrgundter.github.io/cesium-portal/` (Hosting, below).  A
@@ -62,6 +64,7 @@ and most of it moves into the guest page.
 | Credits written into a DOM container | Credits sent as data (text, link, logo URL) and drawn by celestiary.  Never the guest's HTML. |
 | `Ellipsoid.default` switched per body | Gone: one iframe per body, each with its own realm. |
 | Imagery choices (ion or bundled, the month's Blue Marble, Bing below its altitude) | Guest-side, driven by the view (date, altitude). |
+| Earth's sea ice: the node's map put in as an imagery layer (`syncCesium`) | The view's `seaIce`, the day the host's map shows and the `W` setting; the guest fetches that day from GIBS itself (phase 4, below). |
 | New York, nested in Earth's widget (`newYorkGuest.js`, `netglLean.js`) | Moves into the guest page with Earth.  See the risks below. |
 | `?perf=1`'s `cesium.shadow.<body>` timer | The guest's own stats, reported as layer mode's `layer:stats` are. |
 
@@ -429,6 +432,32 @@ portal-netgl 0.6.6, the overlap; the same view, 2026-10-27):
   shorter than that can read a little under 0.  On SwiftShader, cross-site:
   a trip of 10.8 ms was 3.3 in, 7.6 the guest's frame, and −0.15 back (the
   batch, posted at the frame's end, is in by the time its frame-end is).
+- **Split further (#312, #313; 2026-12-01).**  `cesiumMs` is the guest's
+  frame from the view in to the day frame's `postRender`: Cesium's render,
+  with the calls' recording (each call is encoded as Cesium makes it).
+  `postMs` is the time in the frame-ends, the batch's `postMessage`, whose
+  structured clone is synchronous in the sender.  `hostBusyMs` is the part
+  of `backMs` the guest's frame, already posted, waited for this page to
+  finish its own frame's work and go idle (`ThreeUi._heldAt`): a message
+  can't be handled mid-task, so before that it isn't the way back's cost.
+  Headless (SwiftShader, 5,700 km over Australia, the globe turning): the
+  guest's 5 ms was 3.5 Cesium and 0.5 to 0.7 posting, `hostBusyMs` 0;
+  SwiftShader's one GPU process makes both ways 60 ms there.  On the M2
+  (the same view, the globe turned back and forth, `?perf=1`, 2026-12-01):
+
+  | | fps | wait | guest (Cesium + post) | back | main thread CPU |
+  |---|---|---|---|---|---|
+  | page | 58.8 | none | none | none | 9.9 (Cesium's replay 3.0) |
+  | iframe | 57.8 | 4.3 | 3.0 (1.8 + 0.7) | 0.8 | 10.2 (replay 0.5) |
+  | iframe, its iframe visible | 56.3 | 5.2 | 3.4 (2.0 + 0.9) | 1.1 | 11.9 |
+  | iframe, `cesiumWait=0` | 60.0 | 0 | 4.3 (2.6 + 1.0) | 3.9 | 9.2 |
+
+  All four at the display's 60, and alike to the eye.  The iframe takes
+  2.5 ms of Cesium's work off this page's thread; the trip, 5.3 ms, fits in
+  the frame.  A visible iframe was no faster (a hidden cross-site frame's
+  process isn't run slower), so the switch that tried it was dropped.
+  #312's 9.9 ms and #313's 3.3 were the Grand Canyon's, low over terrain
+  with tiles streaming; this view doesn't show them.
 
 The baseline and the split, on the M2 (the same view, 2026-10-27, `?perf=1`;
 production is the same page on 0.6.6, #310's preview the cross-site guest):
@@ -588,6 +617,42 @@ triangles, staged a chunk a frame.
   on average (p95 333; the view's way in 38, the guest's frame 37, back 2),
   84% of frames in step.
 
+**Earth's sea ice** (built 2026-12-01; CESIUM.md, "Sea ice").  On the page
+it's an imagery layer made from the sea ice node's map.  The guest page
+draws the same layer from a map of its own:
+- Each of Earth's views carries `seaIce: {day, on}`
+  (`GuestPages._seaIceView`, in `postViews`): the day the host's map
+  shows and the `W` setting.  Null for a body without sea ice; the day is
+  null until the host's map has one.
+- The guest page imports the sea ice's chunk the first time a view asks
+  for ice (a day, and on), fetches that day's tiles from GIBS
+  (`SeaIceMap.show`), and syncs the layer before it renders, as the page
+  does (`cesium-guest/seaIce.js`, the page's `seaIceLayer.js`).
+- The day, not the map: 41 KB of tiles from GIBS once a day, against the
+  map's 820 KB across the wire.  The host's map has already found the day
+  whole, so the guest's is the same picture; while the date runs or steps
+  the host's map holds its day, so the guest's does too.  The guest's map
+  fades in from its own first frame drawn.
+- GIBS's credit is the host's own (`Planet.newSeaIceNode`): its map is of
+  the same day and follows the same switch.
+- `GUEST_VERSION` 6.  A guest page before it ignores the field and draws no
+  ice; a host before it sends none, and the guest loads nothing.
+- The guest page's build: the sea ice's chunk is 10 KB, and three.js, which
+  it shares with the page's own code, moves out of `guest.js` into a chunk
+  of its own (287.6 KB in two files where it was 286.6 KB in one).  The
+  app's first load doesn't grow (`_seaIceView` is in the guest pages' chunk).
+
+Checked headless (SwiftShader, 480×360, no ion, the clouds off, GIBS through
+Node; 2026-12-01): 2026-04-15 15:00 UTC from 2.6 Earth radii over 62° N
+60° W, the page's Cesium against the guest page's, each once its map and
+layer were in (both on 2026-04-15).  Over the 10,373 pixels the ice changes,
+no pixel differs by more than one level (mean 0.01), and none in the whole
+frame; the luma over the ice is the same on both (median 144.6, 90th and
+97th percentiles 195.7 and 205.6).  `W` off: the guest's layer at alpha 0,
+its frame the page's with the ice off within one level, and 85 levels darker
+over the ice on average than with it on; on again, the layer and GIBS's
+credit back.
+
 ## Phase 2: late frames, corrected
 
 Built 2026-10-28, behind `?cesium=iframe` (`?cesiumReproject=0` turns it
@@ -633,7 +698,12 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   kilometres a frame, that left the shell's edge uncovered, white.  A
   headless dive from 3.4 Mm with every frame at 30 ms: 5 of 16 late frames
   refused; at 100, none of 3.  `?cesiumWait` sets both (RFC 0003 §4.6; Q7
-  asks to measure 0 against it).
+  asks to measure 0 against it).  `?cesiumWait=0` never waits (#314): each
+  frame is drawn with the guest's last frame in, corrected to the camera,
+  and the next view goes when that one is in, so the two pages run at
+  their own rates (it read as the default before 2026-12-01).  The edges a
+  corrected frame leaves uncovered are the open problem it leaves (RFC 0003
+  §4.5).
 - **The day frame is kept while a view has night lights.**  A view's two
   parts are two frame-ends, which can land in two drains when the wait runs
   out between them, and a re-run of the second re-runs the lights alone:
@@ -667,6 +737,35 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   Not shown here: that it ends the flicker on a real GPU.
 - **The night lights' part** is `'emission'` (RFC 0002 §6.3's name) from
   `GUEST_VERSION` 3; the host takes `'lights'` too, from an older page.
+- **Two frames in one drain replace, not blend.**  A drain replays every
+  frame the guest sent since the last one, so a late frame and the next
+  often land together.  The screen's clears are depth only and its draws
+  are premultiplied-over (`_replayConfig`), so the second frame lay over
+  the first: the ground's light doubled, and its alpha, the distances, with
+  it.  Low over Australia with time running the ground came out 25%
+  brighter for one frame after each late one, about one frame in five on
+  SwiftShader (the user's flashes on an M2, `?cesium=iframe` only: the
+  page's own Cesium drains one frame).  `GuestPages._onPart` (the
+  receiver's `beforeFrame`) now clears a part's target of colour before a
+  second day or lights part in one drain, with the replay's GL state put
+  back (`_clearColor`).  Headless at that view, every frame's ground reads
+  152 and its sky 139, as the page's layer, where it ranged 135 to 179.
+- **A held frame finishes with its scene's pose.**  A frame waits for the
+  guest's after its scene is drawn, and finishes in a later task (the
+  guest's message, or the next animation frame).  A drag moves the camera
+  in its `pointermove` handler (`dragControls.js`), which can run during
+  that wait, so the rest of the frame (the composite's correction, the cloud
+  shell, the atmosphere, the labels) drew for the new pose while the scene
+  and an in-step guest frame were the old: rotating the globe quickly, the
+  ground slid under the clouds and settled when the drag stopped, the same
+  with `?cesiumReproject=0`, and never on the page's own Cesium, which
+  holds no frame (the maintainer's M2 at 5,700 km over Australia).
+  `ThreeUi._drawFrame` now puts the held pose back for the frame and the
+  live one after (`guestWait.moved` counts them).  Headless, with the camera
+  moved half a step during each hold, the shell drew 27 km off the scene's
+  pose on every held frame; now 0, and Cesium's ground matches its in-step
+  truth on all 31 frames.  The checks never moved the camera from an event,
+  which is why they didn't see it.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
@@ -706,7 +805,36 @@ looks on a real GPU while tiles stream; the preview is where to look.
    phase 0's numbers allow.  Decide then whether the iframe becomes the
    default or stays an option.  *Built (above).*
 
+## The default
+
+Since 2026-12-01 the guest page is the default (`guestOptions`): every
+body's Cesium runs on one, the frames waited for as before (`cesiumWait=0`,
+never waiting, stays an option: at 377 m with ion's terrain the guest never
+settled with it, not understood yet, #314).  The measurements that decided
+it, on the M2 (2026-12-01, `?perf=1`):
+- at 5,700 km both ways run at the display's 60 fps, and look alike;
+- at 377 m over Australia, ion's terrain streaming, the guest page is
+  faster: 36.6 fps (5th percentile 15.1) against 28.4 (21.2) on the page,
+  Cesium's work on celestiary's thread 1.8 ms a frame against 22.8.  The
+  frame waits 13 ms for the guest's, less than the work it moves off.
+
+`?cesium=page` puts Cesium back on celestiary's own page; `?cesium=iframe`,
+the switch before, still works.  The tools that read Cesium's widget on the
+page ask for it: `yarn parity`, the narrow-field script, the homepage's
+cards (whose frames are the guest's, pixel for pixel) and
+`yarn cesium-guest-check`'s same-page side.
+
+**A body whose guest page fails** (its `cesium:error`, a failed import, or
+no `netgl:ready` within `GUEST_READY_MS`, 45 s: the guest loads Cesium as
+this page would) falls back to Cesium on this page (`GuestPages.fallBack`,
+from `CesiumLayers._fail`), from the next frame, with a warning in the console; a failure
+there is an error, as before.  Headless, with the guest's host refusing
+every request: the fallback at 45 s, Earth's Cesium shown on the page at
+62 s.
+
 ## Open questions
 
 - Does New York move with Earth, or stay on the same page (which would
-  keep the same-page Cesium for Earth while New York is on)?
+  keep the same-page Cesium for Earth while New York is on)?  It moved
+  with it: with the guest page the default, the city is drawn by the guest
+  page's Cesium (phase 4), and by the page's when the body falls back.

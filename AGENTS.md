@@ -27,7 +27,8 @@ tried and dropped.
 | Rendering, overlays and the `v` visibility groups | DESIGN.md: [rendering techniques](DESIGN.md#rendering-techniques), [overlays & visibility groups](DESIGN.md#overlays--visibility-groups) |
 | Cesium layers: Earth, Moon, Mars in place | [CESIUM.md](CESIUM.md): [architecture](CESIUM.md#architecture), [camera, light and ground](CESIUM.md#camera-and-light-coupling), [data](CESIUM.md#data), [atmospheres](CESIUM.md#atmospheres), [tiles and lighting](CESIUM.md#tiles-and-lighting-ion-3d-tiles), [parity check](CESIUM.md#parity-check), [follow-ups](CESIUM.md#follow-ups) |
 | Changing Cesium itself: the fork (celestiary/cesium), the patches in `patches/`, upstreaming | [CESIUM.md, patching Cesium](CESIUM.md#patching-cesium) |
-| Moving Cesium into a page of its own, on the fork's Pages, as a cross-origin NetGL guest (proposed): what crosses, lag, hosting | [design/CesiumGuest.md](design/CesiumGuest.md) |
+| Cesium on a page of its own, on the fork's Pages, as a cross-origin NetGL guest (the default since 2026-12-01; `?cesium=page` for the same page, the fallback): what crosses, lag, hosting | [design/CesiumGuest.md](design/CesiumGuest.md) |
+| New York as a peer guest beside Cesium, by Cesium's exact depth sampled in celestiary's context (proposed, #392; prototyped) | [design/NewYorkPeer.md](design/NewYorkPeer.md) |
 | Slop New York at Manhattan in Earth's Cesium layer (the layers control's *New York (3D city)*, `layers:nyc`, `?nyc=1`): the nested NetGL chain, Cesium's external renderers, the city's colour contract | [CESIUM.md, New York](CESIUM.md#new-york) |
 | The Sun's activity by date, spots, flares, prominences, corona, CMEs, eclipses, glare, solar wind | [js/scene/Sun.md](js/scene/Sun.md); the photosphere and every star: [js/scene/Stars.md](js/scene/Stars.md) |
 | The activity view (`?sun=euv`: an EUV imager's disc in a coronagraph's field, where flares, erupting prominences, streamers and CMEs show), and a star's activity against the Sun's by class, rotation and age | [js/scene/Sun.md](js/scene/Sun.md): [the activity view](js/scene/Sun.md#the-activity-view), [erupting prominences](js/scene/Sun.md#erupting-prominences), [other stars](js/scene/Sun.md#other-stars) |
@@ -236,7 +237,7 @@ tried and dropped.
   ([design/CesiumGuest.md](design/CesiumGuest.md#phase-1-earth-from-the-guest-page)).
   After `CESIUM_ION_TOKEN= yarn build` it serves `docs/` as the app
   (127.0.0.1) and the guest (localhost), renders Earth's layer both ways
-  (`?cesium=iframe`), and fails if the frames at the permalink's instant
+  (`?cesium=iframe`, against `?cesium=page`), and fails if the frames at the permalink's instant
   differ or a guest frame was out of step while the camera orbits.
   `--view earth-12km`, `--wait ms`, `--out dir`; `--view earth-night
   --gibs` (GIBS through Node, the camera on the night side) compares the
@@ -254,6 +255,19 @@ tried and dropped.
   correction and without (`guestReproject`); `--dolly f` moves the camera
   straight down to f × its height instead, and also decodes the held
   frame's distances by the posted view's scale, as before #344.
+  A probe that moves the camera from the render loop (`_keepAboveGround`)
+  never moves it while a frame is held, as a drag's `pointermove` does: to
+  test what input does to a held frame, move the camera in a task after
+  `renderLoop` returns with `_frameHeld` set (the slip of the ground under
+  the clouds, design/CesiumGuest.md phase 2).
+- **Cesium runs on a guest page by default** (design/CesiumGuest.md, [the
+  default](design/CesiumGuest.md#the-default)): a probe that reads a body's
+  widget (`c.ui.layers.bodies.earth.widget`, `Cesium`, `fadeOf` with tiles
+  from the page) opens `?cesium=page`; without it a body is `remote`, its
+  frames come from an iframe on `DEFAULT_GUEST_PAGE` (production's guest on
+  pablo-mayrgundter.github.io, or a preview's own), and a local build
+  headless should point it at a second local origin (`?cesiumGuest=http://localhost:<port>/`,
+  served from `docs/`) or the body falls back to the page after 45 s.
 - **The credits footer headless** (design/UI.md [the credits
   footer](design/UI.md#the-credits-footer)): a timed credit is in the line
   for 8 s from its data's arrival, and a SwiftShader screenshot with the
@@ -330,7 +344,14 @@ tried and dropped.
   the layer (`c.ui.layers.fadeOf = () => 1` or `0`) and render each with the
   ice on and off; Cesium's layer is `c.ui.layers.bodies.earth.seaIce`.  Pick
   a date the ice is sunlit (April for the Arctic, September and October for
-  the Antarctic): at the equinoxes the poles are on the terminator.
+  the Antarctic): at the equinoxes the poles are on the terminator.  On the
+  Cesium guest page (`?cesium=iframe`) it's in the guest's frame (found by
+  its URL's start): `window.cesiumGuest.seaIce.status()` (its map: day,
+  ready, fade) and `cesiumGuest.body.seaIce.layer.alpha`; GIBS needs
+  `page.route` there too, and a `page.route` on the host's page covers it.
+  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
+  its 8 s are up, so read it within them, or toggle `W` off and on to start
+  them again.
 - **Earth's months headless** (Planet.md, [the months blended by
   day](js/scene/Planet.md#the-months-blended-by-day)): celestiary's
   surface's `material.userData.monthMaps` (the `planet surface` mesh under
