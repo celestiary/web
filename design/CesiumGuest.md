@@ -680,6 +680,22 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   second day or lights part in one drain, with the replay's GL state put
   back (`_clearColor`).  Headless at that view, every frame's ground reads
   152 and its sky 139, as the page's layer, where it ranged 135 to 179.
+- **A held frame finishes with its scene's pose.**  A frame waits for the
+  guest's after its scene is drawn, and finishes in a later task (the
+  guest's message, or the next animation frame).  A drag moves the camera
+  in its `pointermove` handler (`dragControls.js`), which can run during
+  that wait, so the rest of the frame (the composite's correction, the cloud
+  shell, the atmosphere, the labels) drew for the new pose while the scene
+  and an in-step guest frame were the old: rotating the globe quickly, the
+  ground slid under the clouds and settled when the drag stopped, the same
+  with `?cesiumReproject=0`, and never on the page's own Cesium, which
+  holds no frame (the maintainer's M2 at 5,700 km over Australia).
+  `ThreeUi._drawFrame` now puts the held pose back for the frame and the
+  live one after (`guestWait.moved` counts them).  Headless, with the camera
+  moved half a step during each hold, the shell drew 27 km off the scene's
+  pose on every held frame; now 0, and Cesium's ground matches its in-step
+  truth on all 31 frames.  The checks never moved the camera from an event,
+  which is why they didn't see it.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of

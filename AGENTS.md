@@ -254,6 +254,11 @@ tried and dropped.
   correction and without (`guestReproject`); `--dolly f` moves the camera
   straight down to f × its height instead, and also decodes the held
   frame's distances by the posted view's scale, as before #344.
+  A probe that moves the camera from the render loop (`_keepAboveGround`)
+  never moves it while a frame is held, as a drag's `pointermove` does: to
+  test what input does to a held frame, move the camera in a task after
+  `renderLoop` returns with `_frameHeld` set (the slip of the ground under
+  the clouds, design/CesiumGuest.md phase 2).
 - **The credits footer headless** (design/UI.md [the credits
   footer](design/UI.md#the-credits-footer)): a timed credit is in the line
   for 8 s from its data's arrival, and a SwiftShader screenshot with the
