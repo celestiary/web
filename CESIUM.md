@@ -1000,8 +1000,8 @@ the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 picture is in, then the old one removed, so there's no frame without ice;
 its alpha is the map's fade, 0 with the sea ice off.  While the clock steps
 the picture is the atlas's frame (640 × 320, `SeaIceMap.picture`), remade
-as the frame moves on; one build at a time, so it follows as fast as a build
-takes.  It rides in the sea
+as the frame moves on, at most every 250 ms.  A replaced layer is removed
+at once and destroyed once the tiles have settled (below).  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
 (`userData.syncCesium`).
 
@@ -1025,6 +1025,21 @@ this page's.  GIBS's credit is this page's: its map is of the same day and
 shown by the same switch (Planet.newSeaIceNode).  A guest page before
 `GUEST_VERSION` 6 ignores the field and draws no ice; a host before it sends
 none, and the guest draws none.
+
+**A removed imagery layer is destroyed only once the globe's tiles have
+settled** (`season.js` `removeLater`, `releaseRetired`; the sea ice's layer
+the same way).  Cesium clears a removed layer's imagery only from the tiles
+in its replacement queue (`GlobeSurfaceTileProvider._onLayerRemoved`); a
+tile still in the load queue keeps it, and when that tile is processed a
+destroyed layer throws (`DeveloperError: This object was destroyed`, from
+`GlobeSurfaceTile.processImagery`), and Earth's layer falls back to
+celestiary's rendering.  Stepping through the months headless (a probe
+jumping months while the clock stepped) did it on main, the months' layers
+being removed with `destroy` true; with the sea ice's layer remade four times
+a second it came at once.  A timed delay (2 s) wasn't enough on SwiftShader.
+Now a removed layer waits for `globe.tilesLoaded` (the load queues empty), or
+30 s.  Clearing the loading tiles' imagery in Cesium itself would be the
+upstream fix; not made.
 
 ### Tiles and lighting (ion 3D tiles)
 

@@ -691,6 +691,16 @@ ice comes from a bundled atlas of the record (#380's phase 2;
   being loaded when the clock starts stepping is dropped.  Paused outside
   the record, the day's stand-in (another year's same day from GIBS) is
   shown as before; stepping there, the median year.
+- **Measured** headless (SwiftShader, 480 × 360, no ion, clouds off),
+  stepping a day at a time with `setStepDays(1)` over 62° N 60° W from 2.6
+  radii: in 2025's March, June, September and December the map drew the
+  atlas's frames for the time on celestiary's globe and on Cesium's (on this
+  page, its layer made again about 100 times in the run), Hudson Bay
+  breaking up in late June and only the central Arctic left by late
+  September; GIBS was asked for no sea ice while stepping (two tiles of a day
+  already in flight when it started finished loading), and only the year's
+  atlas files and the next were fetched.  Stopped, the first frame still
+  drew the atlas and the day's map took over once in.
 - **Not an extent.**  The frames carry the shore spread (two pixels of ice
   onto the land, for the filtering), which the shader's ocean mask clips;
   summed, they overstate the ice's area, more for SSMIS's coarse coast.
