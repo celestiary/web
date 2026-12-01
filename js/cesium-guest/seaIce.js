@@ -32,8 +32,11 @@ export function guestSeaIce(load = () => import('../scene/seaice/SeaIceMap.js'))
       return
     }
     const on = seaIce.on !== false
+    const atlas = typeof seaIce.atlas === 'number' && Number.isFinite(seaIce.atlas)
     if (!map) {
-      if (on && typeof seaIce.day === 'string') {
+      // A day to show, or the atlas's time (a host whose clock stepped
+      // before its first day was in has only that).
+      if (on && (typeof seaIce.day === 'string' || atlas)) {
         loading ??= load().then((m) => {
           mod = m
           const {default: SeaIceMap} = m
@@ -49,7 +52,7 @@ export function guestSeaIce(load = () => import('../scene/seaice/SeaIceMap.js'))
     // Never in the way of the frame: the host waits for it.
     try {
       // The host's atlas frame while its clock steps, else its day.
-      if (typeof seaIce.atlas === 'number' && Number.isFinite(seaIce.atlas)) {
+      if (atlas) {
         map.showAtlas(seaIce.atlas)
       } else {
         map.show(seaIce.day)

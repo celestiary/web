@@ -60,16 +60,25 @@ export default class SeaIceAtlas {
   }
 
 
-  /** Load the index once; a failure is kept, and the atlas draws nothing. */
+  /**
+   * Load the index once.  A failure is said once, and tried again RETRY_MS
+   * on (the network can drop one; a page's first ask can race its data's
+   * base being set); until then the day's map holds while the clock steps.
+   */
   _loadIndex() {
-    if (this._indexLoad || this.failed) {
+    if (this._indexLoad) {
       return
     }
     this._indexLoad = this.fetchJson(this.url(`${ATLAS_DIR}/index.json`)).then((index) => {
       this.index = index
     }).catch((err) => {
+      if (!this.failed) {
+        console.warn('[sea ice] couldn\'t load the sea ice atlas; the day\'s map holds while the clock steps', err)
+      }
       this.failed = true
-      console.warn('[sea ice] couldn\'t load the sea ice atlas; the day\'s map holds while the clock steps', err)
+      setTimeout(() => {
+        this._indexLoad = null
+      }, RETRY_MS)
     })
   }
 

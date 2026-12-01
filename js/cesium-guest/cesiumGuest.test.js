@@ -188,6 +188,14 @@ describe('Earth\'s sea ice on the guest page', () => {
     ice.apply({}, {day: '2026-04-15', atlas: 1.7501e12, on: true})
     expect(calls.atlas).toEqual([1.75e12, 1.7501e12])
     expect(calls.shown).toEqual([])
+    // A host whose clock stepped before its first day: the atlas's time alone loads the map.
+    const second = fakeModule()
+    const ice2 = guestSeaIce(second.load)
+    ice2.apply({}, {day: null, atlas: 1.75e12, on: true})
+    await settle()
+    ice2.apply({}, {day: null, atlas: 1.75e12, on: true})
+    expect(second.calls.loads).toBe(1)
+    expect(second.calls.atlas).toEqual([1.75e12])
     // The host's clock stops: its day again.
     ice.apply({}, {day: '2026-05-23', atlas: null, on: true})
     expect(calls.shown).toEqual(['2026-05-23'])

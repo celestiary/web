@@ -280,3 +280,31 @@ describe('the atlas while the clock steps', () => {
     expect(pic.data[3]).toBe(125)
   })
 })
+
+
+describe('the atlas\'s index', () => {
+  it('a failed index is tried again, and said once', async () => {
+    let asks = 0
+    const atlas = new SeaIceAtlas({url: (p) => p, fetchBytes: () => Promise.resolve(new Uint8Array(0)),
+      fetchJson: () => {
+        asks++
+        return Promise.reject(new Error('offline'))
+      }})
+    const warn = console.warn
+    const warnings = []
+    console.warn = (...a) => warnings.push(a)
+    try {
+      atlas.frameInto(0, new Uint8Array(1))
+      await new Promise((r) => setTimeout(r, 0))
+      atlas.frameInto(0, new Uint8Array(1))
+      expect(asks).toBe(1) // not again at once
+      atlas._indexLoad = null // as RETRY_MS on
+      atlas.frameInto(0, new Uint8Array(1))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(asks).toBe(2)
+      expect(warnings.length).toBe(1)
+    } finally {
+      console.warn = warn
+    }
+  })
+})
