@@ -32,8 +32,9 @@ export function syncSeaIceLayer(body, map, on, rgb, now = performance.now()) {
   if (!widget?.imageryLayers || typeof document === 'undefined') {
     return
   }
-  body.seaIce ??= {layer: null, url: null, version: 0, building: false, builtAt: -Infinity}
+  body.seaIce ??= {layer: null, url: null, version: 0, building: false, builtAt: -Infinity, retired: []}
   const state = body.seaIce
+  releaseRetired(state, widget, now)
   // While the clock steps the frame moves on many times a second: a layer
   // at most every REBUILD_MS, which a timelapse doesn't miss.
   if (map.version > state.version && !state.building && now - state.builtAt >= REBUILD_MS) {
@@ -50,19 +51,12 @@ export function syncSeaIceLayer(body, map, on, rgb, now = performance.now()) {
       layer.alpha = state.layer?.alpha ?? 0
       layers.add(layer, night ? layers.indexOf(night) : undefined)
       if (state.layer) {
-        // Removed, not destroyed at once: a globe tile still loading in this
-        // frame can hold the old layer, and Cesium throws on a destroyed one
-        // (a DeveloperError that took Earth's layer down while the clock
-        // stepped).  Destroyed once the tiles have let it go.
-        const old = state.layer
-        const oldUrl = state.url
-        layers.remove(old, false)
-        setTimeout(() => {
-          if (!old.isDestroyed()) {
-            old.destroy()
-          }
-          URL.revokeObjectURL(oldUrl)
-        }, DESTROY_AFTER_MS)
+        // Removed, not destroyed at once: a globe tile still in the load
+        // queue can hold the old layer, and Cesium throws on a destroyed one
+        // (as season.js removeLater, which says why; not imported: this is
+        // the sea ice's chunk).  Destroyed once the tiles have settled.
+        layers.remove(state.layer, false)
+        state.retired.push({layer: state.layer, url: state.url, at: performance.now()})
       }
       Object.assign(state, {layer, url, version})
     }).catch((err) => {
@@ -103,7 +97,33 @@ async function buildLayer(Cesium, map, rgb) {
 }
 
 
+/**
+ * Destroy the replaced layers once the globe's tiles have settled (no tile in
+ * the load queue can hold them), or after RETIRED_MAX_MS.
+ *
+ * @param {object} state body.seaIce
+ * @param {object} widget
+ * @param {number} now
+ */
+function releaseRetired(state, widget, now) {
+  if (state.retired.length === 0) {
+    return
+  }
+  const settled = widget.scene.globe?.tilesLoaded === true
+  state.retired = state.retired.filter(({layer, url, at}) => {
+    if (!settled && now - at < RETIRED_MAX_MS) {
+      return true
+    }
+    if (!layer.isDestroyed()) {
+      layer.destroy()
+    }
+    URL.revokeObjectURL(url)
+    return false
+  })
+}
+
+
 // The fastest the layer is made again, ms.
 const REBUILD_MS = 250
-// How long a replaced layer is kept before it's destroyed, ms.
-const DESTROY_AFTER_MS = 2000
+// The longest a replaced layer waits for the tiles to settle, ms.
+const RETIRED_MAX_MS = 30000
