@@ -41,20 +41,21 @@ falls back to if its Cesium layer can't load.
   first renders unseen (no stencil) until it can be shown, and
   celestiary's surface and atmosphere show meanwhile; only then does the
   layer go active.  On a guest page (the default), "can be shown" is
-  `tilesDrawable`: nothing in view is a hole (Cesium's high-priority load
-  queue, tiles with no renderable ancestor, is empty, so every tile drawn
-  has terrain and some imagery) and at most a quarter of the tiles drawn
-  are still refining (the medium queue, `SHOW_REFINING_SHARE`); the rest
-  sharpens in place.  It was every tile in view loaded (`tilesReady`,
-  `globe.tilesLoaded`), which low over the ground with ion's terrain and
-  detail took about 50 s on the M2, for the last tiles out to the horizon
-  (#314).  `?cesiumShow=noholes` comes on once nothing is a hole, the
-  finer tiles and the detail imagery all coming in after; the guest page
-  logs when each stage was first reached (`[cesium guest] earth noHoles`,
-  `drawable`, `tilesLoaded`, with the queues, requests and detail tiles
-  then), to find where the wait goes on a real machine.  `?cesiumShow=loaded`
-  waits for every tile, as before; so does a
-  guest page that sends no `drawable`, and `?cesium=page` (its gate is in
+  nothing in view is a hole (`tilesDrawable`; Cesium's high-priority load
+  queue, tiles with no renderable ancestor, empty, so every tile drawn has
+  terrain and some imagery); the finer tiles and ion's detail come in
+  after.  It was every tile in view loaded (`tilesReady`,
+  `globe.tilesLoaded`), which low over the ground took about 50 s on the
+  M2 (#314): not the terrain, but ion's detail imagery, about 860 tiles
+  each composed from Bing's and the Blue Marble's by one of two workers
+  (`detailImagery.js`), and a tile waiting for its detail counts as still
+  loading.  A gate in between, at most a quarter of the tiles drawn still
+  loading (`?cesiumShow=refined`, `SHOW_REFINING_SHARE`), took as long, for
+  the same reason; with the holes alone the layer came on at once.  The
+  guest page logs when each stage was first reached (`[cesium guest] earth
+  noHoles`, `drawable`, `tilesLoaded`, with the queues, requests and detail
+  tiles then).  `?cesiumShow=loaded` waits for every tile, as before; so
+  does a guest page that sends no `noHoles`, and `?cesium=page` (its gate is in
   the first load).  Tiles can't be fetched ahead of that:
   Cesium requests them from its render loop, for the view it renders.
 - Going active, the layer crossfades in over a second (`FADE_MS`):

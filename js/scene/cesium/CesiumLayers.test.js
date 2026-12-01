@@ -1400,21 +1400,23 @@ describe('when a body\'s layer comes on (tilesDrawable; #314)', () => {
     expect(tilesDrawable({frames: 3, widget: {scene: {}}, tileset: {tilesLoaded: true}})).toBe(true)
   })
 
-  it('from a guest page\'s status; an older one, or ?cesiumShow=loaded, waits for every tile', () => {
+  it('from a guest page\'s status: once no holes; ?cesiumShow=refined or loaded, or an older guest, later', () => {
     const L = withGuests(new CesiumLayers({}))
     const body = {trips: [], iframe: {}}
-    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, drawable: true, guest: 7})
+    const status = (fields) => L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, guest: 7, ...fields})
+    status({noHoles: true, drawable: false})
     expect(body.drawable).toBe(true)
-    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, guest: 6})
+    status({guest: 6})
     expect(body.drawable).toBe(false)
-    L.guests.show = 'loaded'
-    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, drawable: true, guest: 7})
+    L.guests.show = 'refined'
+    status({noHoles: true, drawable: false})
     expect(body.drawable).toBe(false)
-    L.guests.show = 'noholes'
-    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, drawable: false, noHoles: true, guest: 7})
+    status({noHoles: true, drawable: true})
     expect(body.drawable).toBe(true)
     L.guests.show = 'loaded'
-    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: true, drawable: true, guest: 7})
+    status({noHoles: true, drawable: true})
+    expect(body.drawable).toBe(false)
+    status({tilesLoaded: true})
     expect(body.drawable).toBe(true)
   })
 })
