@@ -161,8 +161,12 @@ export const STATIC_BUDGET = {
   // bytes), so 2,523, with the sea ice atlas's first-load part (#396: the
   // node's stepping path and the shader's texture swap in Planet.js, the
   // guest view's atlas time in guestPages.js; the atlas itself, its loader
-  // and the layer's swap are the sea ice's chunk), under a KB.
-  totalMinifiedKB: 2523,
+  // and the layer's swap are the sea ice's chunk), under a KB.  Then
+  // Cesium's exact depth at every height and the alpha's distance retired
+  // (#392 phase 2: distance.js, the decode's decodeDistance,
+  // _frameDistanceScale and the guest pages' _sent gone) took it to 2,520
+  // (local), so 2,522.
+  totalMinifiedKB: 2522,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,

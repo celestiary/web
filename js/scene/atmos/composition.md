@@ -35,7 +35,9 @@ far horizon's haze showing through the ridge), the ground under a camera
 low over Mars got almost no haze, and terrain below the sphere was hazed
 as if at the sphere.  Celestiary's own ground takes the same march, so the
 look is one on both sides of the swap.  (Cesium's distance reaches the pass
-as depth from below 20 km, `cesium/distance.js`; above, the sphere's depth.)
+as depth, from Cesium's own depth texture, at any height; CESIUM.md,
+terrain depth.  Until #392 it came in the frame's alpha, from below 20 km
+only, and above that the sphere's depth served.)
 
 Where the ray meets the sphere but nothing was drawn (a gap in the
 ground: the band between Cesium's Mars's horizon, under its datum, and
