@@ -358,6 +358,37 @@ export default class GuestPages {
 
 
   /**
+   * Cesium's own depth for a body's last day frame, exact
+   * (CesiumLayers._decodeInto; design/NewYorkPeer.md): the depth texture
+   * its scene drew, which the guest page names by id in its status
+   * (`depthTexture`) and the replay made in this page's context
+   * (portal-netgl 0.6.12 `replay.handleOf`), and the near and far of the
+   * frame's one frustum, from its frame-end's projection (lastView), which
+   * its log depth was written with.  The texture is a named screen target's,
+   * so a late frame's is already corrected to this frame's camera
+   * (CESIUM.md, patching Cesium).  Null with no id (a guest page before
+   * GUEST_VERSION 7), no projection (a frame of several frusta), or an id
+   * the replay doesn't know: the decode takes the alpha's distance then.
+   *
+   * @param {object} body
+   * @returns {?{texture: object, near: number, logRange: number}} The
+   *   texture (a WebGLTexture here), near in metres, log2(far − near + 1)
+   */
+  depthOf(body) {
+    const p = body.lastView?.projectionMatrix
+    const texture = Number.isFinite(body.depthTexture) ? body.receiver?.replay?.handleOf?.(body.depthTexture) : null
+    if (!texture || !p) {
+      return null
+    }
+    // A perspective projection's z row, column-major: p10 = −(f + n)/(f − n),
+    // p14 = −2fn/(f − n).
+    const near = p[14] / (p[10] - 1)
+    const far = p[14] / (p[10] + 1)
+    return near > 0 && far > near ? {texture, near, logRange: Math.log2(far - near + 1)} : null
+  }
+
+
+  /**
    * Earth's sea ice for its guest page (cesium-guest/seaIce.js; CESIUM.md,
    * "Sea ice"): the day this page's map shows, which the guest page fetches
    * from GIBS itself and draws as this page's Cesium does, and whether it's
@@ -563,6 +594,8 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
+      // The depth texture its scene drew, by the recorder's id (depthOf).
+      body.depthTexture = Number.isFinite(msg.depthTexture) ? msg.depthTexture : null
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null
       // Its night lights' layer, and that their frame works.
       body.night = msg.night === true

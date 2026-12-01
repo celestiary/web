@@ -113,9 +113,11 @@ export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && 
  * lit (HDR.md, "Colour spaces"), where they were stored values, unencoded;
  * 5, a globe's light floor (bodies.js albedoFloor), which the host's decode
  * takes out (CESIUM.md, "The ground's light"); 6, Earth's sea ice on the
- * view's day (`view.seaIce`; seaIce.js), where before it had none.
+ * view's day (`view.seaIce`; seaIce.js), where before it had none; 7, the
+ * id of its scene's depth texture in its status (`depthTexture`), for the
+ * host's exact depth (GuestPages.depthOf).
  */
-export const GUEST_VERSION = 6
+export const GUEST_VERSION = 7
 
 
 /**
