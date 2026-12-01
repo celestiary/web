@@ -398,8 +398,12 @@ export default class GuestPages {
     if (!node.seaIce) {
       return null
     }
+    const map = node.seaIce.userData.map
     return {
-      day: node.seaIce.userData.map?.status.date ?? null,
+      day: map?.status.date ?? null,
+      // While the host draws the atlas's frame (the clock stepping), its time:
+      // the guest blends the same frames from the same files.
+      atlas: map && map.current === map.atlasTexture ? map.status.atlas?.ms ?? null : null,
       on: this.layers.ui.sceneManager?.seaIceShown?.() ?? true,
     }
   }

@@ -39,6 +39,20 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### The sea ice breathes with the seasons
+
+Open *Earth breathing* and the Arctic's ice now grows through the winter and shrinks back each summer as the year runs,
+and the Antarctic's does the opposite, on both of Earth's globes. It comes from a bundled record of the satellites' sea ice,
+weekly since 2016 and monthly back to 1978, so it keeps up with a year in twelve seconds; stop the clock and the day's own
+ice from NASA takes over.
+
+- Date: 2026-12-01
+- PR: [#398](https://github.com/celestiary/web/pull/398)
+- Issue: [#396](https://github.com/celestiary/web/issues/396)
+- Epic: [#380](https://github.com/celestiary/web/issues/380) Earth's cryosphere
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@50,69.8893,7Mm;t=9504.810753jd;cq=-0.5614,0.2476,0.1411,0.7769;fov=45deg;s=FYi;time:step=1d,rate=32;apps:open,view=breathing)
+- Featured: yes
+
 ### The homepage's Earth card opens on the day side
 
 At night over the Americas, the Earth card used to open on a nearly black globe with a thin lit crescent. Now, when the Pacific

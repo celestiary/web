@@ -734,7 +734,7 @@ export default class Planet extends Object {
 
   /**
    * The node that keeps Earth's sea ice on the date (seaice/; Planet.md,
-   * "Sea ice").  Its map's loader is a chunk of its own, imported on the
+   * "Sea ice"; the atlas while the clock steps, "The atlas").  Its map's loader is a chunk of its own, imported on the
    * node's first frame (the first load's budget: AGENTS.md), whose texture
    * then takes the shader's stand-in's place; `userData.map` is the
    * SeaIceMap once it's in.  Each frame it starts the day's load once the date has
@@ -756,7 +756,8 @@ export default class Planet extends Object {
       const map = node.userData.map
       if (!map) {
         loading ??= import('./seaice/SeaIceMap.js').then(({default: SeaIceMap, syncSeaIceLayer}) => {
-          const seaIce = new SeaIceMap({shown: () => this.scene?.revealed === true})
+          // The atlas's files from the data's base, as the textures' (dataUrl).
+          const seaIce = new SeaIceMap({shown: () => this.scene?.revealed === true, atlasUrl: dataUrl})
           node.userData.map = seaIce
           // Cesium's globe's layer of it (CesiumLayers._setCesiumView).
           node.userData.syncCesium = (body, on) => syncSeaIceLayer(body, seaIce, on, SEA_ICE_RGB)
@@ -767,9 +768,9 @@ export default class Planet extends Object {
         updateSeaIce(this.seaIceUniforms, 0)
         return
       }
-      if (!(time.stepDays > 0 && !time.isPaused)) {
-        map.update(time.simTime)
-      }
+      // Stepping by days (Earth breathing), the atlas's frames; else the day's map.
+      map.update(time.simTime, Date.now(), performance.now(), time.stepDays > 0 && !time.isPaused)
+      this.seaIceUniforms.uSeaIceMap.value = map.current
       const on = planet.surfaceReady() && (this.scene?.seaIceShown?.() ?? true)
       if (on) {
         map.drawn()

@@ -652,11 +652,58 @@ one-byte `DataTexture`, empty at first; once the date has stood for a second
 the day's tiles are fetched four at a time, the map built off screen and
 put in the texture in one upload, as the clouds' are.  The first map fades
 in over 1.2 s from the first frame Earth is drawn with it.  While the clock
-steps by days (Earth breathing) it holds its day, as the clouds do; the
-bundled weekly atlas (Cryosphere.md, phase 2) is what will let the ice
-breathe with the seasons.  The status (`c.scene.objects.earth.seaIce
+steps by days (Earth breathing) the bundled atlas's frames stand in (below),
+and nothing is asked of GIBS.  The status (`c.scene.objects.earth.seaIce
 .userData.map.status`) says the day wanted, the day shown, its record, any
 stand-in, and each day tried.
+
+### The atlas
+
+Earth breathing steps the clock 30 days a second, and a day's map needs a
+second of standing date and 8 tiles from GIBS, so while the clock steps the
+ice comes from a bundled atlas of the record (#380's phase 2;
+`seaice/atlas.js` the format, `SeaIceAtlas.js` the loader,
+`tools/seaice/atlas.mjs` the build; Cryosphere.md, "The atlas").
+
+- **Frames.**  Each is a day's map, built exactly as the app builds one
+  (the same tiles, palettes, gap rules and shore spread), halved to 640 × 320
+  at 0.5625°, and only the caps poleward of 36° stored (the Bohai Sea's ice
+  reaches 38° N): 122,880 bytes, concentration × 255.  **Weekly** (days 1, 8,
+  ... 358) from 2016 to the build's latest day, **monthly** (the 15ths) from
+  1978-11 to 2015, 1,013 frames; and a **median year**, each weekly slot's
+  per-pixel median over 2016-2025, for dates outside the record.  A frame
+  GIBS has no day for is left out, not stored empty (SSM/I's gap,
+  1987-12-03 to 1988-01-12: the blend bridges it).
+- **Files.**  One a year, `public/large/earth/seaice/v1/<year>.atlas` (the
+  year's frames, gzipped: 1.1 MB weekly, 0.27 MB monthly), `median.atlas` and
+  `index.json` (each year's frame dates and the day each was built from);
+  20 MB in all, in Git LFS, loaded with `dataUrl` (previews load
+  production's).  Rebuild with `bun tools/seaice/atlas.mjs` (minutes; tiles
+  cached in `tools/seaice/.cache`, `--offline` asks GIBS nothing).
+- **Blending.**  The frame for a time is the two either side mixed by the
+  time between them (`bracket`, `blendInto`), into a texture of its own
+  (`atlasTexture`), which the shader samples in the day's map's place
+  (`SeaIceMap.current`: the same layout at half the resolution).  It uploads
+  only when the mix moves by a sixteenth of the gap.  A year's file loads as
+  the clock reaches it, the next one ahead of it, four kept.
+- **The hand-over.**  When the clock stops the day's map loads as ever and
+  the atlas's frame stays until it's in, so the ice never blinks off; a day
+  being loaded when the clock starts stepping is dropped.  Paused outside
+  the record, the day's stand-in (another year's same day from GIBS) is
+  shown as before; stepping there, the median year.
+- **Measured** headless (SwiftShader, 480 × 360, no ion, clouds off),
+  stepping a day at a time with `setStepDays(1)` over 62° N 60° W from 2.6
+  radii: in 2025's March, June, September and December the map drew the
+  atlas's frames for the time on celestiary's globe and on Cesium's (on this
+  page, its layer made again about 100 times in the run), Hudson Bay
+  breaking up in late June and only the central Arctic left by late
+  September; GIBS was asked for no sea ice while stepping (two tiles of a day
+  already in flight when it started finished loading), and only the year's
+  atlas files and the next were fetched.  Stopped, the first frame still
+  drew the atlas and the day's map took over once in.
+- **Not an extent.**  The frames carry the shore spread (two pixels of ice
+  onto the land, for the filtering), which the shader's ocean mask clips;
+  summed, they overstate the ice's area, more for SSMIS's coarse coast.
 
 ### Drawing
 

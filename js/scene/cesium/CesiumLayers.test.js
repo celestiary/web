@@ -574,7 +574,7 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     expect(L.bodies.earth.status).toBe('error')
   }, 30000)
 
-  it('sends Earth\'s sea ice: the day this page\'s map shows, and the \'W\' setting', () => {
+  it('sends Earth\'s sea ice: the day this page\'s map shows (or its atlas frame\'s time), and the \'W\' setting', () => {
     const {L, body, posted} = setup()
     let shown = true
     L.ui.sceneManager = {seaIceShown: () => shown}
@@ -586,13 +586,18 @@ describe('a body on a guest page (?cesium=iframe)', () => {
       return posted.at(-1).view.seaIce
     }
     // Before the map's code is in, and before its first day.
-    expect(post()).toEqual({day: null, on: true})
+    expect(post()).toEqual({day: null, atlas: null, on: true})
     earth.seaIce.userData.map = map
-    expect(post()).toEqual({day: null, on: true})
+    expect(post()).toEqual({day: null, atlas: null, on: true})
     map.status = {date: '2026-04-14', ready: true}
-    expect(post()).toEqual({day: '2026-04-14', on: true})
+    expect(post()).toEqual({day: '2026-04-14', atlas: null, on: true})
     shown = false
-    expect(post()).toEqual({day: '2026-04-14', on: false})
+    expect(post()).toEqual({day: '2026-04-14', atlas: null, on: false})
+    // While the clock steps the map draws the atlas's frame: its time goes too.
+    map.atlasTexture = {}
+    map.current = map.atlasTexture
+    map.status = {...map.status, atlas: {ms: 1.75e12}}
+    expect(post()).toEqual({day: '2026-04-14', atlas: 1.75e12, on: false})
     // A body without sea ice (a descriptor with none), and another body.
     expect(L.guests._seaIceView({name: 'earth'})).toBe(null)
     body.waiting = null
