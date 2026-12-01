@@ -7,6 +7,7 @@ import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
 import {countLayersAdded, loadOf, viewMoved, watchSyncCalls} from './load.js'
+import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
 import {guestSeaIce} from './seaIce.js'
 
@@ -286,6 +287,9 @@ async function start() {
       newYorkStep: nyc ? (nyc.status === 'ready' ? `stage, ${nyc.city?.stage?.chunks ?? 0} chunks left` : nyc.step) : null,
       timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0, cesiumMs, postMs},
       load: loadOf(body, {sync: sync.take(), idleMs, moved}),
+      // The depth texture the scene drew, by the recorder's id: the host
+      // reads Cesium's exact depth from it (GuestPages.depthOf).
+      depthTexture: depthTextureId(body.widget.scene, core),
     }
     const now = JSON.stringify(creditsOf(creditContainer))
     if (now !== credits) {
@@ -316,4 +320,3 @@ async function start() {
   core.announce({position: [0, 0, 0], normal: [0, 0, -1], up: [0, 1, 0], halfWidth: 1, halfHeight: 1})
   window.cesiumGuest = {name, origin, guest, body, seaIce}
 }
-

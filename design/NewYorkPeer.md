@@ -1,6 +1,6 @@
 # New York as a peer guest
 
-*Proposed 2026-12-01 ([#392](https://github.com/celestiary/web/issues/392)).  Phase 1 prototyped (below); nothing built.*
+*Proposed 2026-12-01 ([#392](https://github.com/celestiary/web/issues/392)).  Phase 1 built (below): Cesium's exact depth from its guest page.*
 
 Slop New York, the three.js city of Manhattan, is drawn today *inside*
 Cesium's frame: Cesium calls it through `scene.externalRenderers` (our
@@ -110,6 +110,40 @@ three (its `__webglTexture`) and decoded by the drained frame's near and far
 (its frame-end's projection); a late, corrected frame's depth is in its own
 view, so it goes through the same correction (the old view's position, the
 current camera's projection).
+
+### Built: the exact depth in `_decodeInto` (2026-12-01)
+
+- **portal-netgl 0.6.12** has `replay.handleOf(id)`: the host's object for a
+  guest's id, null for one deleted or never made.
+- **The guest page** sends its scene's depth texture's id in its status
+  (`depthTexture`, `cesium-guest/guest.js` `depthTextureId`: the globe-depth
+  framebuffer's, or the scene framebuffer's without globe depth), and
+  `GUEST_VERSION` is 7.
+- **The host** looks it up (`GuestPages.depthOf`) with the near and the
+  log range from the last frame-end's projection (`near = p14 / (p10 − 1)`,
+  `far = p14 / (p10 + 1)`), and the decode pass samples it, wrapped as a
+  three `ExternalTexture`: `d = (2^(z · log2(far − near + 1)) − 1 + near) /
+  −dir.z`, the distance along the ray.  Without an id (an older guest
+  page), a projection (several frusta) or the texture, it decodes the
+  alpha's distance as before.
+- **Checked headless** (the same harness as the prototype, the app's own
+  decode, celestiary's depth buffer read back after a whole frame through
+  the loop, against `globe.pick` through 345 pixel centres), the same frame
+  both ways:
+
+  | view | exact depth, median (p95, max) | the alpha, median (p95, max) |
+  |---|---|---|
+  | 12 km over the Gulf | 4.2e-7 (1.2e-6, 1.8e-6): 6 mm at 15 km | 8.8e-3 (2.5e-2, 3.5e-2): 130 m |
+  | 377 m over Australia, to the horizon | 3.4e-4 (1.3e-3, 2.3e-3): the grazing angle, as in the prototype | 1.3e-2 (4.9e-2, 7.2e-2) |
+
+- **Not changed yet:** the depth is still written only below 20 km
+  (`_terrainDepth`, `TERRAIN_DEPTH_MAX_HEIGHT_M`), and the alpha's encoding
+  stays, for `?cesium=page` (whose Cesium context isn't the replay's: its
+  depth is in its own context, not celestiary's) and for a guest that names
+  no texture.  Lifting the 20 km gate is the next step, with the haze from
+  orbit checked by eye; then the alpha can go.  A late, corrected frame's
+  depth is drawn in the correction's view like its colour (the globe-depth
+  framebuffer is a screen target), but only in-step frames were measured.
 
 ## The city's guest page
 

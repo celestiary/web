@@ -75,6 +75,14 @@ ground proxies, the clouds, the atmosphere pass, activation
 gains stay with the host, the data sources go with the guest.  `relief.js`
 and `encoding.js`'s shader halves go with the guest.
 
+Since then, beside the table:
+
+- **Cesium's depth texture, by id** (`GUEST_VERSION` 7): the status names the
+  scene's depth texture (`depthTexture`, `core.idOf`), which the replay made
+  in celestiary's context too; the host samples it for the exact depth
+  (`GuestPages.depthOf`, [NewYorkPeer.md](NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
+  Nothing more crosses: only the id.
+
 ## The hard part: lag
 
 CESIUM.md and portal's lessons both name lag as the reason for the

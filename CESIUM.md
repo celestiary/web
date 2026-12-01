@@ -779,7 +779,10 @@ the first zoom, come with a closer or a larger view.)
   20 km: from higher up the ridges that matter are a pixel or two, and 8
   bits over the ground in view are too coarse (from 37 km, the first cut
   drew rings of speckle in the ground's haze), so the ground sphere's
-  exact depth serves, as before.  The globe needs
+  exact depth serves, as before.  From a guest page (the default) the
+  decode reads Cesium's own depth texture instead, exact, and the alpha only
+  for a guest that doesn't name it ([design/NewYorkPeer.md](design/NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
+  The globe needs
   `depthTestAgainstTerrain`: without it Cesium clears the globe's depth
   once drawn and draws the ellipsoid's instead (its depth plane), so the
   stage read the ellipsoid below the horizon and the cleared far plane
@@ -998,7 +1001,15 @@ has the numbers).  It needs no ocean mask: the map is 0 on land but where
 the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 (before 2002) leaves a fringe there.  A new day's layer is added once its
 picture is in, then the old one removed, so there's no frame without ice;
-its alpha is the map's fade, 0 with the sea ice off.  It rides in the sea
+its alpha is the map's fade, 0 with the sea ice off.  While the clock steps
+the picture is the atlas's frame (640 × 320, `SeaIceMap.picture`), remade
+as the frame moves on, at most every 250 ms.  A new layer goes in under the
+shown one, which stays until the globe's tiles have the new picture (three
+frames, then `globe.tilesLoaded`, or 1.5 s): a layer just added draws nothing
+until its imagery is on the tiles, and swapped in the same frame the ice
+blinked off, about once a month of Earth breathing, when a new month's Blue
+Marble kept the tiles loading.  The layer it replaces is then removed and
+destroyed once the tiles have settled (below).  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
 (`userData.syncCesium`).
 
@@ -1011,12 +1022,32 @@ the first time a view asks for ice, fetches that day's tiles from GIBS itself
 (`cesium-guest/seaIce.js`).  The day, not the map: 41 KB of tiles from GIBS
 once a day, against 820 KB of map across the wire.  This page's map has
 already found the day whole, so the guest's is the same picture, and it
-holds its day while the date runs or steps because this page's does.  The
+holds its day while the date runs because this page's does.  While the
+clock steps by days (Earth breathing) this page draws the bundled atlas's
+frames (Planet.md, "The atlas"), and the view carries `atlas`, the time
+they're for, in place of a day: the guest blends the same frames from the
+same files, read from this page's data (`dataUrl`), and draws no GIBS day
+until `atlas` is null again.  The
 guest's map fades in from its own first frame drawn, a second or so after
 this page's.  GIBS's credit is this page's: its map is of the same day and
 shown by the same switch (Planet.newSeaIceNode).  A guest page before
 `GUEST_VERSION` 6 ignores the field and draws no ice; a host before it sends
 none, and the guest draws none.
+
+**A removed imagery layer is destroyed only once the globe's tiles have
+settled** (`season.js` `removeLater`, `releaseRetired`; the sea ice's layer
+the same way).  Cesium clears a removed layer's imagery only from the tiles
+in its replacement queue (`GlobeSurfaceTileProvider._onLayerRemoved`); a
+tile still in the load queue keeps it, and when that tile is processed a
+destroyed layer throws (`DeveloperError: This object was destroyed`, from
+`GlobeSurfaceTile.processImagery`), and Earth's layer falls back to
+celestiary's rendering.  Stepping through the months headless (a probe
+jumping months while the clock stepped) did it on main, the months' layers
+being removed with `destroy` true; with the sea ice's layer remade four times
+a second it came at once.  A timed delay (2 s) wasn't enough on SwiftShader.
+Now a removed layer waits for `globe.tilesLoaded` (the load queues empty), or
+30 s.  Clearing the loading tiles' imagery in Cesium itself would be the
+upstream fix; not made.
 
 ### Tiles and lighting (ion 3D tiles)
 

@@ -28,3 +28,4 @@ tools/gaia/.cache
 
 # Images rendered for social posts (tools/posts/README.md), attached by hand
 posts/images
+tools/seaice/.cache
