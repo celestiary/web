@@ -779,7 +779,10 @@ the first zoom, come with a closer or a larger view.)
   20 km: from higher up the ridges that matter are a pixel or two, and 8
   bits over the ground in view are too coarse (from 37 km, the first cut
   drew rings of speckle in the ground's haze), so the ground sphere's
-  exact depth serves, as before.  The globe needs
+  exact depth serves, as before.  From a guest page (the default) the
+  decode reads Cesium's own depth texture instead, exact, and the alpha only
+  for a guest that doesn't name it ([design/NewYorkPeer.md](design/NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
+  The globe needs
   `depthTestAgainstTerrain`: without it Cesium clears the globe's depth
   once drawn and draws the ellipsoid's instead (its depth plane), so the
   stage read the ellipsoid below the horizon and the cleared far plane

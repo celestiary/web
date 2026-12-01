@@ -1041,6 +1041,55 @@ describe('?cesiumWait', () => {
 })
 
 
+describe('Cesium\'s exact depth from a guest page (GuestPages.depthOf; design/NewYorkPeer.md)', () => {
+  // A perspective projection's z row for near and far, column-major.
+  const projection = (n, f) => {
+    const p = new Array(16).fill(0)
+    p[10] = -(f + n) / (f - n)
+    p[14] = -2 * f * n / (f - n)
+    p[11] = -1
+    return p
+  }
+  const setup = () => {
+    const L = withGuests(new CesiumLayers({}))
+    const textures = new Map([[3, {gl: 'depth texture'}]])
+    const body = {remote: true, depthTexture: 3, lastView: {projectionMatrix: projection(0.1, 26000.5)},
+      receiver: {replay: {handleOf: (id) => textures.get(id) ?? null}}}
+    return {L, body, textures}
+  }
+
+  it('is the texture the guest named, with its frame\'s near and log range', () => {
+    const {L, body} = setup()
+    const d = L.guests.depthOf(body)
+    expect(d.texture).toEqual({gl: 'depth texture'})
+    expect(d.near).toBeCloseTo(0.1, 9)
+    expect(d.logRange).toBeCloseTo(Math.log2(26000.5 - 0.1 + 1), 6)
+    // Its inverse of Cesium's log depth gives back the distance along the axis.
+    const w = 12016.27
+    const z = Math.log2(w - 0.1 + 1) / d.logRange
+    expect((2 ** (z * d.logRange)) - 1 + d.near).toBeCloseTo(w, 6)
+  })
+
+  it('is none without an id, a projection (several frusta), or a texture the replay knows', () => {
+    const {L, body} = setup()
+    expect(L.guests.depthOf({...body, depthTexture: null})).toBe(null)
+    expect(L.guests.depthOf({...body, lastView: null})).toBe(null)
+    expect(L.guests.depthOf({...body, depthTexture: 9})).toBe(null)
+    // A receiver before portal-netgl 0.6.12 has no handleOf.
+    expect(L.guests.depthOf({...body, receiver: {replay: {}}})).toBe(null)
+  })
+
+  it('is taken from the guest\'s status', () => {
+    const {L} = setup()
+    const body = {trips: [], iframe: {}}
+    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: true, guest: 7, depthTexture: 5})
+    expect(body.depthTexture).toBe(5)
+    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: true, guest: 6})
+    expect(body.depthTexture).toBe(null)
+  })
+})
+
+
 describe('a guest page\'s round trips, split', () => {
   it('into the view\'s way in, the guest\'s frame and the way back, on the shared clock', () => {
     const L = withGuests(new CesiumLayers({}))
