@@ -37,6 +37,13 @@ describe('cloudSource', () => {
     expect(layersOf(cloudSource(at('2018-01-05T00:00:00Z'), NOW))).toEqual(['VIIRS_NOAA20', 'VIIRS_SNPP'])
   })
 
+  it('takes MODIS Aqua for NOAA-20\'s gaps once Suomi NPP has ended', () => {
+    const later = Date.parse('2026-12-01T12:00:00Z')
+    expect(layersOf(cloudSource(at('2026-11-02T12:00:00Z'), later))).toEqual(['VIIRS_NOAA20', 'VIIRS_SNPP'])
+    expect(layersOf(cloudSource(at('2026-11-03T00:00:00Z'), later))).toEqual(['VIIRS_NOAA20', 'MODIS_Aqua'])
+    expect(layersOf(cloudSource(later, later))).toEqual(['VIIRS_NOAA20', 'MODIS_Aqua'])
+  })
+
   it('takes MODIS Aqua, then Terra, before VIIRS', () => {
     // Hurricane Katrina over the Gulf.
     const katrina = cloudSource(at('2005-08-28T17:00:00Z'), NOW)

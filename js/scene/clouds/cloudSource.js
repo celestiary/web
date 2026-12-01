@@ -23,15 +23,18 @@ import {srgbDecode} from '../srgb.js'
 
 /**
  * GIBS's true-colour layers, newest first: for a date, the first whose data
- * begins on or before it is the primary, the next the secondary (it fills
- * the primary's gaps: MODIS's between swaths at the equator, a missing
- * day).  Start dates from GIBS's GetCapabilities (EPSG:4326, `best`),
- * 2026-10.  Within a layer's range GIBS has some missing days; a missing
- * tile answers 404, and the secondary covers it.
+ * covers it (`from`, and `to` for a layer that has ended) is the primary,
+ * the next the secondary (it fills the primary's gaps: MODIS's between
+ * swaths at the equator, a missing day).  Dates from GIBS's GetCapabilities
+ * (EPSG:4326, `best`), 2026-10, and Suomi NPP's end from 2026-12.  Within a
+ * layer's range GIBS has some missing days; a missing tile answers 404, and
+ * the secondary covers it.  GIBS's 404 carries no CORS header, so a browser
+ * sees it as a network failure and logs a CORS error for each try: a layer
+ * past its end would do that for every tile of every day, hence `to`.
  */
 export const TRUE_COLOUR_LAYERS = [
   {layer: 'VIIRS_NOAA20_CorrectedReflectance_TrueColor', from: '2018-01-05', satellite: 'VIIRS NOAA-20'},
-  {layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', from: '2015-11-24', satellite: 'VIIRS Suomi NPP'},
+  {layer: 'VIIRS_SNPP_CorrectedReflectance_TrueColor', from: '2015-11-24', to: '2026-11-02', satellite: 'VIIRS Suomi NPP'},
   {layer: 'MODIS_Aqua_CorrectedReflectance_TrueColor', from: '2002-07-03', satellite: 'MODIS Aqua'},
   {layer: 'MODIS_Terra_CorrectedReflectance_TrueColor', from: '2000-02-24', satellite: 'MODIS Terra'},
 ]
@@ -93,7 +96,7 @@ export function cloudSource(simMs, nowMs) {
  *   or null before the satellites
  */
 export function dailySource(date) {
-  const layers = TRUE_COLOUR_LAYERS.filter((l) => l.from <= date).slice(0, 2)
+  const layers = TRUE_COLOUR_LAYERS.filter((l) => l.from <= date && (l.to === undefined || date <= l.to)).slice(0, 2)
   return layers.length === 0 ? null : {kind: 'daily', date, layers}
 }
 
