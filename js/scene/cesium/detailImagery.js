@@ -21,6 +21,18 @@ const FINE_CACHE = 24
 const LOW_CACHE = 32
 const BASE_CACHE = 48
 
+/**
+ * The tile a request answers where ion has none (Bing past its coverage:
+ * an empty tile, which its own policy discards), and the wrapper's policy
+ * discards in turn: Cesium then draws the parent's detail.  Composed from
+ * the Blue Marble alone, as before, it was a valid tile of the month's
+ * colour at the finest level, flat, and the parent's detail never showed
+ * (the foreground low over the outback, flat until the camera rose: #314).
+ */
+export const NO_DETAIL = Object.freeze({noDetail: true})
+const NO_DETAIL_POLICY = Object.freeze({isReady: () => true, shouldDiscardImage: (image) => image === NO_DETAIL})
+
+
 /** Workers, and tiles in flight on each; the rest wait here. */
 const POOL_SIZE = 2
 const IN_FLIGHT = 3
@@ -211,7 +223,7 @@ export function detailProvider(Cesium, inner, {month, fetchBaseTile, grid, raw =
       return raw ? inner.minimumLevel : lowLevel + 1
     },
     get tileDiscardPolicy() {
-      return raw ? inner.tileDiscardPolicy : undefined
+      return raw ? inner.tileDiscardPolicy : NO_DETAIL_POLICY
     },
     get errorEvent() {
       return inner.errorEvent
@@ -259,11 +271,15 @@ export function detailProvider(Cesium, inner, {month, fetchBaseTile, grid, raw =
       const baseTiles = Promise.all(under.map(([bx, by]) =>
         bases.get(`${bx}/${by}`, () => fetchBaseTile(bx, by)).then((bitmap) => [bx, by, bitmap])))
       return Promise.all([fine, low, baseTiles]).then(([f, l, base]) => {
+        // No tile here (NO_DETAIL): the parent's, not the month's colour alone.
+        if (!f || discard(f)) {
+          return NO_DETAIL
+        }
         const job = {
           key, lowKey, month, grid, mercator,
           tile: {x, y, level, lowLevel, size},
           rect: {west: rect.west, south: rect.south, east: rect.east, north: rect.north},
-          fine: f && !discard(f) ? f : null,
+          fine: f,
           low: l && !discard(l) ? l : null,
           base,
         }

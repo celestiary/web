@@ -60,7 +60,7 @@ tried and dropped.
 | Human expansion (an app: BFS spread across the stars) | [js/scene/Colonization.md](js/scene/Colonization.md) |
 | The Rubin Observatory on Cerro Pachón following 2026 ED138, its first dwarf planet candidate (an app: the model, its pointing, the object's apparent path, the body's JPL elements; Rubin's image on the sky, its WCS and tiles) | [js/scene/rubin/Rubin.md](js/scene/rubin/Rubin.md); the image: [the imagery](js/scene/rubin/Rubin.md#the-imagery) |
 | Sky imagery as HiPS surveys (HEALPix tiles on the sky): the layer, a survey's manifest and coverage (MOC), the tile's orientation in its cell, Rubin's First Look, ESASky's JWST, adding Hubble's | [js/scene/sky/Sky.md](js/scene/sky/Sky.md) |
-| Earth's cryosphere (#380): the day's sea ice from GIBS on both globes (built: the `W` key, `seaice/`), then the weekly atlas for timelapses, the thickness model, floes and icebergs up close, the ice sheets' thickness (proposed) | [js/scene/Planet.md, sea ice](js/scene/Planet.md#sea-ice) (what's built); [design/Cryosphere.md](design/Cryosphere.md) (the plan) |
+| Earth's cryosphere (#380): the day's sea ice from GIBS on both globes and the bundled atlas Earth breathing draws (built: the `W` key, `seaice/`, `tools/seaice/atlas.mjs`), then the thickness model, floes and icebergs up close, the ice sheets' thickness (proposed) | [js/scene/Planet.md, sea ice](js/scene/Planet.md#sea-ice) (what's built); [design/Cryosphere.md](design/Cryosphere.md) (the plan) |
 | Earth breathing (an app: the clock's day steps at solar noon over the seasons, `time:step=`; the time panel's toggle; `solarNoon.js`) | [design/URLs.md, Earth breathing](design/URLs.md#earth-breathing-breathing), [the time token](design/URLs.md#time-token) |
 | Suntan (an app: a concept mission to the Sun's surface on Parker Solar Probe's path): the mission model and how it's checked against Parker, its sensors (sunlight, temperatures by layer, wind, field), the panel; the research, trajectory numbers and STEP model in `design/suntan/` | [js/scene/suntan/Suntan.md](js/scene/suntan/Suntan.md) |
 | Other galaxies: SPARC's 175 discs from their parameters, their data and cross-match, levels of detail, rotation curves | [js/scene/Galaxies.md](js/scene/Galaxies.md); the model they share with the Milky Way, [js/scene/MilkyWay.md](js/scene/MilkyWay.md) |
@@ -253,13 +253,22 @@ tried and dropped.
   corrected to the camera: the guest held, its frame of one view composed
   at a view turned `deg`, against the guest's own frame there, with the
   correction and without (`guestReproject`); `--dolly f` moves the camera
-  straight down to f × its height instead, and also decodes the held
-  frame's distances by the posted view's scale, as before #344.
+  straight down to f × its height instead.
   A probe that moves the camera from the render loop (`_keepAboveGround`)
   never moves it while a frame is held, as a drag's `pointermove` does: to
   test what input does to a held frame, move the camera in a task after
   `renderLoop` returns with `_frameHeld` set (the slip of the ground under
   the clouds, design/CesiumGuest.md phase 2).
+- **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
+  `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth
+  texture with its near and log range, on the guest page or the page, and
+  `c.ui.layers._terrainDepth('earth')` whether the decode wrote it.  To
+  check it, read `_sceneRT`'s depth texture back through a full-screen pass
+  into an R32F target after a whole frame through the loop, and compare
+  with Cesium's `globe.pick` through pixel *centres* (corners read a pixel
+  and a half off at grazing angles).  Before/after frames need the clock
+  paused at the link's time (`;time:pause`): above 30 km the camera doesn't
+  turn with Earth, so two loads a few seconds apart see different ground.
 - **Cesium runs on a guest page by default** (design/CesiumGuest.md, [the
   default](design/CesiumGuest.md#the-default)): a probe that reads a body's
   widget (`c.ui.layers.bodies.earth.widget`, `Cesium`, `fadeOf` with tiles
@@ -349,7 +358,10 @@ tried and dropped.
   its URL's start): `window.cesiumGuest.seaIce.status()` (its map: day,
   ready, fade) and `cesiumGuest.body.seaIce.layer.alpha`; GIBS needs
   `page.route` there too, and a `page.route` on the host's page covers it.
-  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
+  While the clock steps (`time:step=1d` in a link) the map draws the atlas:
+  `map.current === map.atlasTexture`, `map.status.atlas` (`a`, `b`, `w`,
+  `median`); set a date with `c.time.setTime` and give it a few frames for
+  the year's file.  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
   its 8 s are up, so read it within them, or toggle `W` off and on to start
   them again.
 - **Earth's months headless** (Planet.md, [the months blended by

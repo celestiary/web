@@ -1,6 +1,83 @@
 {
   "entries": [
     {
+      "id": "2026-12-01-earth-s-detailed-ground-comes-in-sooner-up-close",
+      "date": "2026-12-01",
+      "headline": "Earth's detailed ground comes in sooner up close",
+      "text": "Low over the ground, Earth's detailed terrain and imagery used to wait for every tile out to the horizon before showing, about a minute. It now comes in as soon as everything in view has a tile, and sharpens from there.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 405,
+          "url": "https://github.com/celestiary/web/pull/405"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null
+    },
+    {
+      "id": "2026-12-01-detail-on-the-ground-right-under-you",
+      "date": "2026-12-01",
+      "headline": "Detail on the ground right under you",
+      "text": "Low over remote ground, like the outback, the land just below the camera used to turn flat orange, showing only the month's colour with no texture, until you rose higher. It now keeps the finest detail the imagery has there, softer up close but never flat.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 403,
+          "url": "https://github.com/celestiary/web/pull/403"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null,
+      "kind": "fix"
+    },
+    {
+      "id": "2026-12-01-the-sea-ice-breathes-with-the-seasons",
+      "date": "2026-12-01",
+      "headline": "The sea ice breathes with the seasons",
+      "text": "Open Earth breathing and the Arctic's ice now grows through the winter and shrinks back each summer as the year runs, and the Antarctic's does the opposite, on both of Earth's globes. It comes from a bundled record of the satellites' sea ice, weekly since 2016 and monthly back to 1978, so it keeps up with a year in twelve seconds; stop the clock and the day's own ice from NASA takes over.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 398,
+          "url": "https://github.com/celestiary/web/pull/398"
+        },
+        {
+          "kind": "issue",
+          "number": 396,
+          "url": "https://github.com/celestiary/web/issues/396"
+        }
+      ],
+      "epic": {
+        "number": 380,
+        "title": "Earth's cryosphere",
+        "url": "https://github.com/celestiary/web/issues/380"
+      },
+      "permalink": "#sun/earth@50,69.8893,7Mm;t=9504.810753jd;cq=-0.5614,0.2476,0.1411,0.7769;fov=45deg;s=FYi;time:step=1d,rate=32;apps:open,view=breathing",
+      "image": null,
+      "featured": true
+    },
+    {
       "id": "2026-12-01-the-homepage-s-earth-card-opens-on-the-day-side",
       "date": "2026-12-01",
       "headline": "The homepage's Earth card opens on the day side",

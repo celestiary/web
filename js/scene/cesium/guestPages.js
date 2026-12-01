@@ -28,14 +28,17 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
+    // When a body's layer comes on (tilesDrawable): by default once nothing
+    // in view is a hole, the finer tiles and ion's detail coming in after
+    // (on the M2 at 377 m, at once, where waiting for the detail took ~50 s);
+    // ?cesiumShow=refined once most of what's drawn is at its level too;
+    // ?cesiumShow=loaded once every tile is in, as before.
+    this.show = params.get('cesiumShow')
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
     // was posted in the same frame (_correction).
     this._tick = 0
-    // The last views posted, by id: each one's distance scale, so a late
-    // frame's distances decode as encoded (CesiumLayers._frameDistanceScale).
-    this._sent = new Map()
     // The last GUEST_STATS_N frames' waits for a guest's (noteWait).
     this._waits = []
     // requestGroundHeight's last request.
@@ -329,7 +332,6 @@ export default class GuestPages {
         body.iframe.style.height = `${height}px`
       }
       body.heightM = view.heightM
-      body.distanceScale = view.distanceScale
       body.size = view.size
       // Its night lights too, as a second part of the frame, where they can
       // show: when the guest has them (its status's `night`) and the
@@ -341,10 +343,6 @@ export default class GuestPages {
       body.waiting = viewId
       body.posted = viewId
       body.postedTick = this._tick
-      this._sent.set(viewId, {distanceScale: view.distanceScale})
-      if (this._sent.size > SENT_VIEWS_KEPT) {
-        this._sent.delete(this._sent.keys().next().value)
-      }
       body.postedAt = performance.now()
       // Short when a late frame can be corrected to the camera; else as
       // long as before the correction, or it's drawn where it was.
@@ -368,7 +366,8 @@ export default class GuestPages {
    * so a late frame's is already corrected to this frame's camera
    * (CESIUM.md, patching Cesium).  Null with no id (a guest page before
    * GUEST_VERSION 7), no projection (a frame of several frusta), or an id
-   * the replay doesn't know: the decode takes the alpha's distance then.
+   * the replay doesn't know: the ground sphere's depth serves then
+   * (CesiumLayers._terrainDepth).
    *
    * @param {object} body
    * @returns {?{texture: object, near: number, logRange: number}} The
@@ -405,8 +404,12 @@ export default class GuestPages {
     if (!node.seaIce) {
       return null
     }
+    const map = node.seaIce.userData.map
     return {
-      day: node.seaIce.userData.map?.status.date ?? null,
+      day: map?.status.date ?? null,
+      // While the host draws the atlas's frame (the clock stepping), its time:
+      // the guest blends the same frames from the same files.
+      atlas: map && map.current === map.atlasTexture ? map.status.atlas?.ms ?? null : null,
       on: this.layers.ui.sceneManager?.seaIceShown?.() ?? true,
     }
   }
@@ -492,8 +495,6 @@ export default class GuestPages {
       body.drainedLights = true
     } else {
       body.drainedDay = true
-      // The view the day frame was drawn for: its distances' scale.
-      body.drainedView = this._sent.get(end.viewId) ?? null
     }
   }
 
@@ -590,6 +591,9 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
+      // When its layer may come on (this.show, tilesDrawable); a guest
+      // before it sends no noHoles, and waits for every tile.
+      body.drawable = body.tilesLoaded || (this.show !== 'loaded' && msg[this.show === 'refined' ? 'drawable' : 'noHoles'] === true)
       // The depth texture its scene drew, by the recorder's id (depthOf).
       body.depthTexture = Number.isFinite(msg.depthTexture) ? msg.depthTexture : null
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null
@@ -797,10 +801,6 @@ const GUEST_READY_MS = 45000
 const GUEST_STATS_N = 240
 // How long requestGroundHeight waits for a guest page's answer, ms.
 const GROUND_REPLY_MS = 1000
-
-
-// Views remembered for their eyes and scales (_sent): several round trips'.
-const SENT_VIEWS_KEPT = 64
 
 
 // The largest entry of a correction the shader is given (_correction).

@@ -8,8 +8,9 @@ import CesiumLayers, {
   BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
 } from './CesiumLayers.js'
 import GuestPages, {guestWait} from './guestPages.js'
-import {sunlitShader} from './cesiumBody.js'
+import {SHOW_REFINING_SHARE, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
+import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
 import {SCREEN_STEP, sceneOfScreen} from '../screen.js'
 
@@ -147,6 +148,15 @@ describe('decode', () => {
     const {material} = new CesiumLayers({}).decode
     expect(material.depthTest).toBe(true)
     expect(material.depthFunc).toBe(AlwaysDepth)
+  })
+
+  it('takes the depth from Cesium\'s depth texture, not a distance in alpha (#392)', () => {
+    const {fragmentShader, uniforms} = new CesiumLayers({}).decode.material
+    expect(fragmentShader).toContain('exp2(texture2D(tDepth, vUv).r * uDepth.y) - 1.0 + uDepth.x')
+    expect(fragmentShader).not.toContain('decodeDistance')
+    expect(uniforms.uDistanceScale).toBe(undefined)
+    // Cesium's frames carry no distance stage: their alpha is coverage.
+    expect(readFileSync(new URL('./cesiumBody.js', import.meta.url), 'utf8')).not.toContain('PostProcessStage')
   })
 })
 
@@ -474,7 +484,7 @@ function withGuests(L) {
 describe('a body on a guest page (?cesium=iframe)', () => {
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [2.7e7, 0, 0]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [2.7e7, 0, 0]})
     const posted = []
     const body = {
       status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
@@ -564,7 +574,7 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     expect(L.bodies.earth.status).toBe('error')
   }, 30000)
 
-  it('sends Earth\'s sea ice: the day this page\'s map shows, and the \'W\' setting', () => {
+  it('sends Earth\'s sea ice: the day this page\'s map shows (or its atlas frame\'s time), and the \'W\' setting', () => {
     const {L, body, posted} = setup()
     let shown = true
     L.ui.sceneManager = {seaIceShown: () => shown}
@@ -576,13 +586,18 @@ describe('a body on a guest page (?cesium=iframe)', () => {
       return posted.at(-1).view.seaIce
     }
     // Before the map's code is in, and before its first day.
-    expect(post()).toEqual({day: null, on: true})
+    expect(post()).toEqual({day: null, atlas: null, on: true})
     earth.seaIce.userData.map = map
-    expect(post()).toEqual({day: null, on: true})
+    expect(post()).toEqual({day: null, atlas: null, on: true})
     map.status = {date: '2026-04-14', ready: true}
-    expect(post()).toEqual({day: '2026-04-14', on: true})
+    expect(post()).toEqual({day: '2026-04-14', atlas: null, on: true})
     shown = false
-    expect(post()).toEqual({day: '2026-04-14', on: false})
+    expect(post()).toEqual({day: '2026-04-14', atlas: null, on: false})
+    // While the clock steps the map draws the atlas's frame: its time goes too.
+    map.atlasTexture = {}
+    map.current = map.atlasTexture
+    map.status = {...map.status, atlas: {ms: 1.75e12}}
+    expect(post()).toEqual({day: '2026-04-14', atlas: 1.75e12, on: false})
     // A body without sea ice (a descriptor with none), and another body.
     expect(L.guests._seaIceView({name: 'earth'})).toBe(null)
     body.waiting = null
@@ -605,7 +620,7 @@ describe('a body on a guest page (?cesium=iframe)', () => {
 describe('a guest page\'s night lights', () => {
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [2.7e7, 0, 0]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [2.7e7, 0, 0]})
     L._nightInView = () => true
     // As _lightsShow, but at any exposure.
     L._lightsShow = (b) => Boolean(b.night && b.nightInView)
@@ -802,7 +817,7 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
 
   it('waits the short wait when its last frame could be corrected to the camera, the long one when not', () => {
     const {L, node} = setup()
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [0, 0, 3 * R]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [0, 0, 3 * R]})
     L.guests._netgl = netgl
     const body = {
       name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
@@ -825,34 +840,6 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     // Off: the long one again.
     L.guestReproject = false
     expect(post()).toBeCloseTo(L.guestWaitUncorrectedMs, 6)
-  })
-
-  it('a late frame\'s distances decode by its own view\'s scale', () => {
-    const {L} = setup()
-    const body = {remote: true, distanceScale: 4e4, drainedView: {distanceScale: 9e4}}
-    expect(L._frameDistanceScale(body)).toBe(9e4)
-    // On the page, or before any frame: the posted scale.
-    expect(L._frameDistanceScale({distanceScale: 4e4})).toBe(4e4)
-    expect(L._frameDistanceScale({remote: true, distanceScale: 4e4, drainedView: null})).toBe(4e4)
-  })
-
-  it('remembers each posted view\'s distance scale, and which one a day frame drained', () => {
-    const {L, node} = setup()
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 7e5, position: [1, 2, 3]})
-    const body = {name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
-      receiver: {post: () => {}}}
-    L.bodies.earth = body
-    // Two day frames in one drain clear the first's colour (no GL here).
-    L.guests._clearColor = () => {}
-    L.guests.postViews([{name: 'earth', node}])
-    const id = body.posted
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id})
-    expect(body.drainedView).toEqual({distanceScale: 7e5})
-    // The lights part leaves it; a frame of an unknown view clears it.
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id, part: 'emission'})
-    expect(body.drainedView.distanceScale).toBe(7e5)
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 99999})
-    expect(body.drainedView).toBe(null)
   })
 
   it('the lights part is \'emission\' (GUEST_VERSION 3) or \'lights\' (before)', () => {
@@ -880,7 +867,7 @@ describe('New York on Earth\'s guest page', () => {
   const OVER = [1333000, -4655000, 4138000]
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 3000, distanceScale: 1e7, position: OVER})
+    L._viewOf = () => ({size: [480, 300], heightM: 3000, position: OVER})
     const posted = []
     const body = {
       status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0, steps: {},
@@ -1041,7 +1028,7 @@ describe('?cesiumWait', () => {
 })
 
 
-describe('Cesium\'s exact depth from a guest page (GuestPages.depthOf; design/NewYorkPeer.md)', () => {
+describe('Cesium\'s exact depth (GuestPages.depthOf, depth.js pageDepth; design/NewYorkPeer.md)', () => {
   // A perspective projection's z row for near and far, column-major.
   const projection = (n, f) => {
     const p = new Array(16).fill(0)
@@ -1077,6 +1064,46 @@ describe('Cesium\'s exact depth from a guest page (GuestPages.depthOf; design/Ne
     expect(L.guests.depthOf({...body, depthTexture: 9})).toBe(null)
     // A receiver before portal-netgl 0.6.12 has no handleOf.
     expect(L.guests.depthOf({...body, receiver: {replay: {}}})).toBe(null)
+  })
+
+  it('from Cesium on this page: its depth texture by the recorder\'s id, and its one frustum', () => {
+    const texture = {_texture: {gl: 'shadow texture'}}
+    const scene = {
+      frustumCommandsList: [{near: 0.1, far: 26000.5}],
+      _environmentState: {useGlobeDepthFramebuffer: true},
+      _view: {globeDepth: {colorFramebufferManager: {getDepthStencilTexture: () => texture}}},
+    }
+    const core = {idOf: (t) => (t === texture._texture ? 3 : null)}
+    const replay = {handleOf: (id) => (id === 3 ? {gl: 'depth texture'} : null)}
+    const d = pageDepth(scene, core, replay)
+    expect(d.texture).toEqual({gl: 'depth texture'})
+    expect(d.near).toBe(0.1)
+    expect(d.logRange).toBeCloseTo(Math.log2(26000.5 - 0.1 + 1), 9)
+    // Several frusta, no core or replay, a texture the replay doesn't know: none.
+    expect(pageDepth({...scene, frustumCommandsList: [{near: 0.1, far: 1e8}, {near: 1e8, far: 1e17}]}, core, replay)).toBe(null)
+    expect(pageDepth(scene, null, replay)).toBe(null)
+    expect(pageDepth(scene, core, {})).toBe(null)
+    expect(pageDepth(scene, {idOf: () => 9}, replay)).toBe(null)
+    // CesiumLayers asks the page's body's link for it.
+    const L = new CesiumLayers({})
+    expect(L._exactDepth({widget: {scene}, guest: {core}, link: {replay}}).texture).toEqual({gl: 'depth texture'})
+    expect(L._exactDepth({widget: {scene}})).toBe(null)
+  })
+
+  it('is written at any height where the frame has it, else the ground sphere\'s depth', () => {
+    const L = new CesiumLayers({})
+    L.bodies.earth = {heightM: 4e5, exactDepth: {near: 0.1, logRange: 20}}
+    // From orbit, which before #392's phase 2 took the sphere's depth (8 bits of distance were too coarse).
+    expect(L._terrainDepth('earth')).toBe(true)
+    L.bodies.earth.heightM = 3e7
+    expect(L._terrainDepth('earth')).toBe(true)
+    // Not during the crossfade, while celestiary's surface is drawn over it.
+    L.bodies.earth.fadeStart = L._now
+    expect(L._terrainDepth('earth')).toBe(false)
+    delete L.bodies.earth.fadeStart
+    // Without Cesium's depth (several frusta, an older guest page), not even low down: the sphere's.
+    L.bodies.earth = {heightM: 300, exactDepth: null}
+    expect(L._terrainDepth('earth')).toBe(false)
   })
 
   it('is taken from the guest\'s status', () => {
@@ -1341,5 +1368,55 @@ describe('the ground\'s light in the decode (CESIUM.md, "The ground\'s light")',
     const source = readFileSync('./js/scene/cesium/CesiumLayers.js', 'utf8')
     expect(source).toContain('vec3 sunLit = max(lit - albedo * uNightFloor, 0.0) / (1.0 - uNightFloor * (1.0 - uKeepFloor));')
     expect(source).toContain('lit = albedo * uNightFloor * uKeepFloor + sunLit * groundSunT(0.0, mu) + albedo * groundSky(0.0, mu);')
+  })
+})
+
+
+describe('when a body\'s layer comes on (tilesDrawable; #314)', () => {
+  const tile = {}
+  const globe = ({loaded = false, high = 0, medium = 0, drawn = 100} = {}) => ({frames: 3, widget: {scene: {globe: {
+    tilesLoaded: loaded,
+    _surface: {_tilesToRender: new Array(drawn).fill(tile), _tileLoadQueueHigh: new Array(high).fill(tile),
+      _tileLoadQueueMedium: new Array(medium).fill(tile)},
+  }}}})
+
+  it('once nothing in view is a hole and most of what\'s drawn is at its level, before every tile is in', () => {
+    expect(tilesDrawable(globe({medium: SHOW_REFINING_SHARE * 100}))).toBe(true)
+    expect(tilesDrawable(globe({loaded: true, medium: 90}))).toBe(true)
+  })
+
+  it('not with a hole, with most still refining, before a frame, or with nothing drawn', () => {
+    expect(tilesDrawable(globe({high: 1}))).toBe(false)
+    expect(tilesDrawable(globe({medium: 26}))).toBe(false)
+    // ?cesiumShow=noholes: only the holes count.
+    expect(tilesDrawable(globe({medium: 90}), Infinity)).toBe(true)
+    expect(tilesDrawable(globe({high: 1, medium: 90}), Infinity)).toBe(false)
+    expect(tilesDrawable({...globe(), frames: 0})).toBe(false)
+    expect(tilesDrawable(globe({drawn: 0}))).toBe(false)
+  })
+
+  it('as tilesReady for a body with no globe (a tileset)', () => {
+    expect(tilesDrawable({frames: 3, widget: {scene: {}}, tileset: {tilesLoaded: false}})).toBe(false)
+    expect(tilesDrawable({frames: 3, widget: {scene: {}}, tileset: {tilesLoaded: true}})).toBe(true)
+  })
+
+  it('from a guest page\'s status: once no holes; ?cesiumShow=refined or loaded, or an older guest, later', () => {
+    const L = withGuests(new CesiumLayers({}))
+    const body = {trips: [], iframe: {}}
+    const status = (fields) => L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, guest: 7, ...fields})
+    status({noHoles: true, drawable: false})
+    expect(body.drawable).toBe(true)
+    status({guest: 6})
+    expect(body.drawable).toBe(false)
+    L.guests.show = 'refined'
+    status({noHoles: true, drawable: false})
+    expect(body.drawable).toBe(false)
+    status({noHoles: true, drawable: true})
+    expect(body.drawable).toBe(true)
+    L.guests.show = 'loaded'
+    status({noHoles: true, drawable: true})
+    expect(body.drawable).toBe(false)
+    status({tilesLoaded: true})
+    expect(body.drawable).toBe(true)
   })
 })

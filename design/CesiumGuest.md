@@ -82,6 +82,13 @@ Since then, beside the table:
   in celestiary's context too; the host samples it for the exact depth
   (`GuestPages.depthOf`, [NewYorkPeer.md](NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
   Nothing more crosses: only the id.
+- **Less crosses since #392's phase 2:** the view's `distanceScale` and the
+  frames' distance in alpha are gone (the guest runs no post-process stage;
+  its alpha is coverage), as the host reads Cesium's depth at every height
+  ([NewYorkPeer.md](NewYorkPeer.md#built-at-every-height-on-the-page-too-the-alpha-retired-2026-12-01)).
+  `GUEST_VERSION` stays 7: a host of 7 reads this guest's depth texture and
+  ignores its alpha's value; a guest of 7 to this host sends a distance in
+  alpha the host ignores.
 
 ## The hard part: lag
 
@@ -123,7 +130,8 @@ Each one is a portal change to make and test:
    (or each sub-frame's) would carry it.
 3. **Log depth isn't corrected** (DESIGN.md, Host reprojection, Limits).
    This matters only inside Cesium's frame and in the terrain depth
-   celestiary reads below 20 km, and it is off by one frame's camera move.
+   celestiary reads (below 20 km until #392, at any height since), and it
+   is off by one frame's camera move.
 4. **Uncovered edges.**  Cesium culls tiles by the old frustum.  On a pan,
    the strip that comes into view has no tiles.  Inside the stencil, that
    strip is a hole: celestiary's own surface is hidden there.  Overscan
@@ -213,7 +221,7 @@ esbuild build into `docs/cesium-guest/`, as layer mode's page is), and only
 its hosting is elsewhere.  This proposal first put the source in the fork.
 Building phase 1 showed why not: the guest runs the same code as
 celestiary's own Cesium layer, its widget set-up, imagery, ion requests,
-heights and shaders (relief, the encoding, the distance in alpha), with
+heights and shaders (relief, the encoding, until #392 the distance in alpha), with
 bun tests beside it.  So that code is one module, `cesiumBody.js`, which
 both paths drive.  In the fork it would be a copy, or a package to
 publish, and the two layers would drift.  What the guest's site serves is
@@ -275,7 +283,8 @@ default then, 30 since phase 2).  The same-page layer stays the default and is u
 
 **One code path, two transports.**  `js/scene/cesium/cesiumBody.js` is
 everything done to a body's Cesium widget: `createWidget` (the imagery,
-ion's terrain, the lighting, the distance stage), `applyView` (the
+ion's terrain, the lighting, `depthTestAgainstTerrain` for the depth the
+host reads), `applyView` (the
 camera, the frustum, the detail, ion's imagery, the month, the Sun, the
 earthshine), `sampleGround` and `tilesReady`.  CesiumLayers computes a
 frame's view as plain data (`_viewOf`).  On the page it calls `applyView`
@@ -742,7 +751,10 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   moved straight down to 95% of its height, the guest held, the held frame
   composed there against the guest's own frame there): 3.28 decoded by the
   frame's scale, 3.81 by the posted view's, with about ±1 between runs.
-  Not shown here: that it ends the flicker on a real GPU.
+  Not shown here: that it ends the flicker on a real GPU.  Gone with #392's
+  phase 2: the host reads Cesium's own depth texture, whose distances need
+  no scale, so `_sent`, `drainedView` and `_frameDistanceScale` went with
+  the alpha's encoding.
 - **The night lights' part** is `'emission'` (RFC 0002 §6.3's name) from
   `GUEST_VERSION` 3; the host takes `'lights'` too, from an older page.
 - **Two frames in one drain replace, not blend.**  A drain replays every

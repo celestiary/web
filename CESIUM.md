@@ -38,9 +38,25 @@ falls back to if its Cesium layer can't load.
   with the body *behind* the camera is another bug, neither layer's: the
   atmosphere pass's shell mirrored through the eye, [composition.md, the
   ray's end](js/scene/atmos/composition.md#the-rays-end)).  In range, Cesium
-  first renders unseen (no stencil) until its tiles for the view are
-  loaded, and celestiary's surface and atmosphere show meanwhile; only
-  then does the layer go active.  Tiles can't be fetched ahead of that:
+  first renders unseen (no stencil) until it can be shown, and
+  celestiary's surface and atmosphere show meanwhile; only then does the
+  layer go active.  On a guest page (the default), "can be shown" is
+  nothing in view is a hole (`tilesDrawable`; Cesium's high-priority load
+  queue, tiles with no renderable ancestor, empty, so every tile drawn has
+  terrain and some imagery); the finer tiles and ion's detail come in
+  after.  It was every tile in view loaded (`tilesReady`,
+  `globe.tilesLoaded`), which low over the ground took about 50 s on the
+  M2 (#314): not the terrain, but ion's detail imagery, about 860 tiles
+  each composed from Bing's and the Blue Marble's by one of two workers
+  (`detailImagery.js`), and a tile waiting for its detail counts as still
+  loading.  A gate in between, at most a quarter of the tiles drawn still
+  loading (`?cesiumShow=refined`, `SHOW_REFINING_SHARE`), took as long, for
+  the same reason; with the holes alone the layer came on at once.  The
+  guest page logs when each stage was first reached (`[cesium guest] earth
+  noHoles`, `drawable`, `tilesLoaded`, with the queues, requests and detail
+  tiles then).  `?cesiumShow=loaded` waits for every tile, as before; so
+  does a guest page that sends no `noHoles`, and `?cesium=page` (its gate is in
+  the first load).  Tiles can't be fetched ahead of that:
   Cesium requests them from its render loop, for the view it renders.
 - Going active, the layer crossfades in over a second (`FADE_MS`):
   celestiary's surface is drawn again over Cesium's, fading out (on its
@@ -244,20 +260,19 @@ Why these pieces:
   they can't hold exposure units above 1: each body's frame holds its
   imagery's albedo × Lambert in linear light, at most 1, encoded for the 8
   bits (a globe's by sRGB, a tileset's by a log: [colour](#colour-the-imagery-decoded)),
-  with its distance in alpha, and a fullscreen pass decodes it into
-  `_sceneRT`'s linear HDR units
-  ([HDR.md](js/scene/HDR.md#cesium-in-the-same-units)).
+  and a fullscreen pass decodes it into `_sceneRT`'s linear HDR units
+  ([HDR.md](js/scene/HDR.md#cesium-in-the-same-units)), its depth from
+  Cesium's own depth texture ([terrain depth](#atmospheres)).
 - **One path for every body.** What Cesium loads is the data's fork: Earth
   is a globe (terrain and imagery layers), the Moon and Mars are ion 3D
   tilesets with their imagery baked in, so a globe is lit by Cesium's own
   lighting with its extras off (`litSurfaceOnly`, and
   `depthTestAgainstTerrain` for its depth), a tileset by `sunlitShader`.
-  After that every body is the same: albedo × Lambert, the distance stage,
-  one decode (× `bodyGain`: `DISPLAY_GAIN` × `textureGain` /
+  After that every body is the same: albedo × Lambert, one decode (× `bodyGain`: `DISPLAY_GAIN` × `textureGain` /
   `imageryScale`, times the renderer's exposure over the body's keyed one,
   `ThreeUi.exposureOf`, so the metered gain and the easing between
   targets move Cesium's side with celestiary's; HDR.md), the terrain's
-  depth from below 20 km, and celestiary's atmosphere pass where the body
+  depth (Cesium's own, exact, at any height), and celestiary's atmosphere pass where the body
   has an atmosphere.  The per-body
   differences are data in `bodies.js` (`textureGain`, `imageryScale`,
   `nightFloor`, `atmosphere`, `shellScale`).  Until #141's review the
@@ -598,6 +613,17 @@ texels (`detailTransfer.js`, `detailImagery.js`):
   a worker fails, the same composer runs on the main thread, as before
   (`?detailWorker=0` forces it, for comparison): its tiles are the
   worker's byte for byte.
+- **Where Bing has no tile, none.**  Past its coverage (the outback beyond
+  about level 19) Bing answers an empty tile, which its own policy discards.
+  The wrapper composed a tile there anyway, from the Blue Marble alone (no
+  ratio), and handed it to Cesium as valid: flat month's colour at the
+  finest level, which hid the parent's detail.  Low over the ground the
+  foreground went flat, came back when the camera rose (coarser tiles, which
+  Bing covers) and went flat again on the way down (the M2, 2026-12-01: the
+  foreground's terrain at levels 20–22, every layer "ready" at 20; #314).
+  Such a tile now answers `NO_DETAIL`, which the wrapper's own
+  `tileDiscardPolicy` discards, and Cesium draws the nearest ancestor's
+  detail instead, as for any discarded tile (`ImageryLayer._createTexture`).
 - **One detail layer per month shown**, in the months' order over all their
   bases, with alphas that make the result `(1 − d) × the months' Blue Marble
   + d × the months' details`, mixed by the same shares
@@ -762,33 +788,36 @@ the first zoom, come with a closer or a larger view.)
   how far: its terrain rises over celestiary's sphere, and a ridge seen
   from a valley sits above the sphere's horizon, where the pass took it
   for sky and painted it over (the first cut of #141 did, with a straight
-  "horizon" across the mountains).  Cesium's depth doesn't reach
-  celestiary (its frames arrive through its 8-bit colour buffer), so a
-  Cesium post-process stage (public API, with the scene's depth texture)
-  writes each pixel's distance from the camera into alpha, which is
-  otherwise always 1 on the opaque globe or tileset, for the bodies under
-  celestiary's atmosphere (Earth's globe, Mars's tileset; bodies.js
-  `terrainDistance`), encoded as 1 − e^(−d/D) in 8
-  bits and dithered (`cesium/distance.js`; D grows with the camera's
-  height).  The composite's decode pass turns it back into celestiary's
-  depth (written whatever the depth buffer holds: the stencil shell has
-  already admitted only pixels where nothing celestiary drew is nearer; a
-  real depth test there let lines and points behind Earth show through
-  the globe), and the atmosphere pass hazes the terrain for that
-  distance (aerial perspective; composition.md), with the camera below
-  20 km: from higher up the ridges that matter are a pixel or two, and 8
-  bits over the ground in view are too coarse (from 37 km, the first cut
-  drew rings of speckle in the ground's haze), so the ground sphere's
-  exact depth serves, as before.  From a guest page (the default) the
-  decode reads Cesium's own depth texture instead, exact, and the alpha only
-  for a guest that doesn't name it ([design/NewYorkPeer.md](design/NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
+  "horizon" across the mountains).  The composite's decode pass reads
+  Cesium's own depth texture (the globe-depth framebuffer's, where its scene
+  drew, in celestiary's context because the NetGL replay made it there) and
+  writes each pixel's distance as celestiary's depth: Cesium's log depth,
+  `2^(z · log2(far − near + 1)) − 1 + near`, is the distance along the view
+  axis, by the near and far of the frame's one frustum
+  (`CesiumLayers._exactDepth`; on the guest page by the id it names in its
+  status, `GuestPages.depthOf`; on this page by the recorder's own id,
+  `cesium-guest/depth.js pageDepth`;
+  [design/NewYorkPeer.md](design/NewYorkPeer.md#built-the-exact-depth-in-_decodeinto-2026-12-01)).
+  It's exact to about 1e-6 of the distance against Cesium's own ray-cast,
+  and it's written at any height.  It's written whatever the depth buffer
+  holds: the stencil shell has already admitted only pixels where nothing
+  celestiary drew is nearer; a real depth test there let lines and points
+  behind Earth show through the globe.  The atmosphere pass hazes the
+  terrain for that distance (aerial perspective; composition.md).  A frame
+  without it (several frusta, though with log depth Cesium drew one at
+  every height measured, 12 km to 300,000 km; or a guest page before
+  `GUEST_VERSION` 7) takes the ground sphere's depth instead
+  (`_terrainDepth`).  Against Cesium's ray-cast the sphere's depth was off
+  by 5e-4 to 4e-3 of the distance from 40 to 2,000 km (the sphere isn't
+  Cesium's ellipsoid), the depth texture by 1e-6 to 1e-4.
   The globe needs
   `depthTestAgainstTerrain`: without it Cesium clears the globe's depth
   once drawn and draws the ellipsoid's instead (its depth plane), so the
-  stage read the ellipsoid below the horizon and the cleared far plane
-  above it, and every ridge came out at the encoding's limit (7 D, ~310 km
-  from 6.5 km up, where they were 3 to 25 km off).  Not during the
-  crossfade, while celestiary's own surface, at the sphere, is drawn over
+  depth read the ellipsoid below the horizon and the cleared far plane
+  above it, and every ridge came out at the far end (with the alpha's
+  encoding below, its limit: ~310 km from 6.5 km up, where they were 3 to
+  25 km off).  Not during the crossfade, while celestiary's own surface,
+  at the sphere, is drawn over
   it: a ridge above the sphere's horizon shows as sky until the crossfade
   ends (1 s), then as terrain.  While the terrain's depth is written, the
   body's ground sphere's isn't (`_writeGroundDepths`): Mars's terrain lies
@@ -796,15 +825,7 @@ the first zoom, come with a closer or a larger view.)
   and the band between the terrain's horizon and the sphere's, where
   Cesium draws nothing, read as ground with the stars through it.  Left
   without depth, the pass takes that band for a gap in the ground and
-  draws the horizon's haze there.  A pixel whose terrain is too far to
-  encode (the top two levels, 5.5 D and up: 220 km from the ground) is a
-  surface 5.5 D away, hazed as one, which at that distance is the
-  horizon's haze.  The first cut gave it the ground sphere's depth where
-  the ray met it: from 6 m up a ray under the sphere's horizon meets it
-  170 m off, so mountains 150-280 km away on Mars's horizon were drawn
-  dark and near, in fragments with dithered edges where the code crossed
-  into the top level, and more of them as the camera dropped (D shrinks
-  with height; `horizon-terrain-far` in the parity views).  A camera below
+  draws the horizon's haze there.  A camera below
   the datum is the atmosphere pass's to handle: it marches the ray to
   where it leaves the sphere and takes the tables from there, and the
   band between the terrain's horizon and the sphere's is the horizon's
@@ -813,12 +834,26 @@ the first zoom, come with a closer or a larger view.)
   while that was rounding).  The volumetric clouds read this depth too:
   their half-size march ends each ray at it, and the composite reads
   their target depth-aware, taking only the texels whose ray ended on the
-  same surface within 10% (the dither's level is a few percent), so cloud
+  same surface within 10%, so cloud
   light doesn't cross a ridge's silhouette
-  ([atmos/clouds.md](js/scene/atmos/clouds.md#in-the-air)).  A float or 16-bit depth from Cesium would do better than 8 bits:
-  portal-netgl could expose the host object a guest texture replays to
-  (Cesium's globe depth texture), or give screen draws a depth attachment
-  of their own (its "guest-private depth" roadmap item).
+  ([atmos/clouds.md](js/scene/atmos/clouds.md#in-the-air)).
+- **Before #392, the distance in alpha.**  Cesium's depth didn't reach
+  celestiary, so a Cesium post-process stage (`cesium/distance.js`, gone)
+  wrote each pixel's distance into the frame's alpha, 8 bits, as
+  1 − e^(−d/D), dithered, D growing with the camera's height (40 km + 5 h),
+  and the decode turned it back into depth, only with the camera below
+  20 km: from higher up 8 bits over the ground in view were too coarse
+  (from orbit the terrain read in front of the atmosphere and went unhazed;
+  from 37 km, rings of speckle in the ground's haze), so the ground sphere's
+  depth served.  A pixel past the encoding's top two levels (5.5 D, 220 km
+  from the ground) was a surface 5.5 D away, hazed as the horizon; the
+  first cut gave it the ground sphere's depth where the ray met it, and
+  Mars's far mountains came out dark and near (`horizon-terrain-far` in the
+  parity views).  A late guest frame needed the scale of its own view
+  (#344, `_frameDistanceScale`).  Against Cesium's ray-cast it was 9e-3 of
+  the distance at 12 km (130 m), where the depth texture is 4e-7.  The
+  stage also cost a full-screen pass in every Cesium frame, the night
+  lights' too.
 - Until #86's PR A, Earth used
   Cesium's own sky and ground atmosphere (`atmosphere: true`): from orbit it
   applied `1 − e^(−2x)` to the lit surface plus its haze, and below
@@ -931,11 +966,12 @@ Where it must run, it runs at full resolution and every frame.  Its cost
 is a whole Cesium frame's CPU (Cesium's JS, the recording and replay, the
 checkpoint's queries), which a smaller viewport doesn't change, and a
 lower rate would let the lights lag the ground as the camera moves, a
-visible smear at a city's scale.  Its full-screen distance stage is
-wasted in it (the decode reads alpha only to drop empty pixels), but
-turning a Cesium post-process stage off and on each frame makes Cesium
-release and recreate its post-process framebuffers both times, which
-costs more than the pass.
+visible smear at a city's scale.  Until #392 it also ran the full-screen
+distance stage, wasted in it (the decode reads alpha only to drop empty
+pixels), since turning a Cesium post-process stage off and on each frame
+makes Cesium release and recreate its post-process framebuffers both
+times, which cost more than the pass; with the stage gone, Cesium has no
+post-process stage at all.
 
 During the crossfade the surface fading over Cesium's layer carries
 celestiary's lights, and the blend does the rest.
@@ -968,8 +1004,8 @@ before the atmosphere pass, so:
   (the night lights' problem) and would need matching to celestiary's;
 - it covers Cesium's globe, celestiary's sphere and the crossfade between
   them alike, and the night lights both sides drew under it;
-- it depth-tests against the depth the composite left (the ground sphere,
-  or the terrain's from below 20 km), and writes none: the atmosphere pass
+- it depth-tests against the depth the composite left (the terrain's,
+  Cesium's own, or the ground sphere's for a frame without it), and writes none: the atmosphere pass
   hazes a cloud as the ground under it;
 - its alpha is coverage, premultiplied-over (portal's alpha contract),
   though nothing composites `_sceneRT`'s alpha after it.
@@ -1001,7 +1037,15 @@ has the numbers).  It needs no ocean mask: the map is 0 on land but where
 the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 (before 2002) leaves a fringe there.  A new day's layer is added once its
 picture is in, then the old one removed, so there's no frame without ice;
-its alpha is the map's fade, 0 with the sea ice off.  It rides in the sea
+its alpha is the map's fade, 0 with the sea ice off.  While the clock steps
+the picture is the atlas's frame (640 × 320, `SeaIceMap.picture`), remade
+as the frame moves on, at most every 250 ms.  A new layer goes in under the
+shown one, which stays until the globe's tiles have the new picture (three
+frames, then `globe.tilesLoaded`, or 1.5 s): a layer just added draws nothing
+until its imagery is on the tiles, and swapped in the same frame the ice
+blinked off, about once a month of Earth breathing, when a new month's Blue
+Marble kept the tiles loading.  The layer it replaces is then removed and
+destroyed once the tiles have settled (below).  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
 (`userData.syncCesium`).
 
@@ -1014,12 +1058,32 @@ the first time a view asks for ice, fetches that day's tiles from GIBS itself
 (`cesium-guest/seaIce.js`).  The day, not the map: 41 KB of tiles from GIBS
 once a day, against 820 KB of map across the wire.  This page's map has
 already found the day whole, so the guest's is the same picture, and it
-holds its day while the date runs or steps because this page's does.  The
+holds its day while the date runs because this page's does.  While the
+clock steps by days (Earth breathing) this page draws the bundled atlas's
+frames (Planet.md, "The atlas"), and the view carries `atlas`, the time
+they're for, in place of a day: the guest blends the same frames from the
+same files, read from this page's data (`dataUrl`), and draws no GIBS day
+until `atlas` is null again.  The
 guest's map fades in from its own first frame drawn, a second or so after
 this page's.  GIBS's credit is this page's: its map is of the same day and
 shown by the same switch (Planet.newSeaIceNode).  A guest page before
 `GUEST_VERSION` 6 ignores the field and draws no ice; a host before it sends
 none, and the guest draws none.
+
+**A removed imagery layer is destroyed only once the globe's tiles have
+settled** (`season.js` `removeLater`, `releaseRetired`; the sea ice's layer
+the same way).  Cesium clears a removed layer's imagery only from the tiles
+in its replacement queue (`GlobeSurfaceTileProvider._onLayerRemoved`); a
+tile still in the load queue keeps it, and when that tile is processed a
+destroyed layer throws (`DeveloperError: This object was destroyed`, from
+`GlobeSurfaceTile.processImagery`), and Earth's layer falls back to
+celestiary's rendering.  Stepping through the months headless (a probe
+jumping months while the clock stepped) did it on main, the months' layers
+being removed with `destroy` true; with the sea ice's layer remade four times
+a second it came at once.  A timed delay (2 s) wasn't enough on SwiftShader.
+Now a removed layer waits for `globe.tilesLoaded` (the load queues empty), or
+30 s.  Clearing the loading tiles' imagery in Cesium itself would be the
+upstream fix; not made.
 
 ### Tiles and lighting (ion 3D tiles)
 
@@ -1581,8 +1645,8 @@ frame's encoding:
 | | The decode expects (Earth) | The guest wrote (`composite: true`, as shipped) |
 |---|---|---|
 | rgb | albedo × the Sun's light (Lambert, at intensity 1), linear in the light, 0 to 1, sRGB-encoded (the globe's `imagerySrgb`): a white Lambertian wall facing the Sun is 1 | its preset lights (the Sun at 5.8-6.6 in three's units, a white wall at 2.1; a sky light at 1-1.6; its baked sky for reflections), on linear albedo, sRGB-encoded at the end, with lit windows, lamps and signals emitting into it; under the horizon, a moon of its own |
-| alpha | anything over 0 where it draws; Cesium's distance stage replaces it with the encoded distance from Cesium's depth texture (`distance.js`) | its materials' alpha, 1 for the opaque city: right |
-| depth | Cesium's log depth (the stage and the decode turn it into celestiary's depth for the atmosphere pass's haze) | `logDepth: true`: Cesium's, from the renderer's constants: right |
+| alpha | anything over 0 where it draws (before #392 Cesium's distance stage replaced it with the encoded distance) | its materials' alpha, 1 for the opaque city: right |
+| depth | Cesium's log depth (the decode reads Cesium's depth texture and turns it into celestiary's depth for the atmosphere pass's haze) | `logDepth: true`: Cesium's, from the renderer's constants: right |
 
 The decode multiplies rgb by `bodyGain` (`DISPLAY_GAIN` for Earth) and
 `exposureOf`.  So the guest's light was 2-3 times the scale and clipped in
