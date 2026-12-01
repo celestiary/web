@@ -1,6 +1,32 @@
 {
   "entries": [
     {
+      "id": "2026-12-01-detail-on-the-ground-right-under-you",
+      "date": "2026-12-01",
+      "headline": "Detail on the ground right under you",
+      "text": "Low over remote ground, like the outback, the land just below the camera used to turn flat orange, showing only the month's colour with no texture, until you rose higher. It now keeps the finest detail the imagery has there, softer up close but never flat.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 403,
+          "url": "https://github.com/celestiary/web/pull/403"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null,
+      "kind": "fix"
+    },
+    {
       "id": "2026-12-01-the-sea-ice-breathes-with-the-seasons",
       "date": "2026-12-01",
       "headline": "The sea ice breathes with the seasons",
