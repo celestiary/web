@@ -1,6 +1,9 @@
 import {describe, expect, it} from 'bun:test'
 import {existsSync, statSync} from 'node:fs'
-import {HOME_CARDS, HOME_HISTORY_KEY, cardImage, isHomeEntry, isHomepage} from './home.js'
+import * as THREE from 'three'
+import {HOME_CARDS, HOME_HISTORY_KEY, cardImage, cardLink, isHomeEntry, isHomepage} from './home.js'
+import {latLngAltToBodyFixed} from './coords.js'
+import {subsolarPoint, wrap180} from './nightSide.js'
 import {decodeLayersToken, decodePermalink, decodeTimeToken, pathFromFragment} from './permalink.js'
 import {parseTargetPath} from './targetPath.js'
 
@@ -139,6 +142,39 @@ describe('the homepage\'s cards', () => {
     expect(pl.alt).toBeGreaterThan(6.4e6)
     expect(pl.alt).toBeLessThan(2e7)
     expect(pl.fov).toBe(45)
+  })
+
+  it('the Earth card keeps its ground while it is in daylight', () => {
+    // 2026-12-01 18:00 UTC: about noon at 99° W.
+    const ms = Date.UTC(2026, 11, 1, 18)
+    expect(cardLink(HOME_CARDS[1], ms)).toBe(HOME_CARDS[1].link)
+    // Other cards are as written, whatever the hour.
+    expect(cardLink(HOME_CARDS[3], ms)).toBe(HOME_CARDS[3].link)
+    expect(cardLink(HOME_CARDS[0], ms)).toBe(null)
+  })
+
+  it('the Earth card turns to the day side at night, the view turned with the ground', () => {
+    // 2026-12-02 04:48 UTC: 10:48 pm at 90° W, the feedback's hour.
+    const ms = Date.UTC(2026, 11, 2, 4, 48)
+    const before = decodePermalink(HOME_CARDS[1].link)
+    const link = cardLink(HOME_CARDS[1], ms)
+    const after = decodePermalink(link)
+    expect(after).not.toBeNull()
+    expect(after.now).toBe(true)
+    expect(after.lat).toBe(before.lat)
+    expect(after.alt).toBeCloseTo(before.alt, 0)
+    expect(link.split(';').slice(3)).toEqual(HOME_CARDS[1].link.split(';').slice(3))
+    // Under the camera it is noon.
+    const sun = subsolarPoint(ms)
+    expect(Math.abs(wrap180(after.lng - sun.lng))).toBeLessThan(0.01)
+    // The camera's place and its look are both the old ones turned round the pole.
+    const shift = wrap180(after.lng - before.lng) * Math.PI / 180
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), shift)
+    const pos = (pl) => latLngAltToBodyFixed(pl.lat, pl.lng, pl.alt, 6.371e6)
+    const look = (pl) => new THREE.Vector3(0, 0, -1).applyQuaternion(
+        new THREE.Quaternion(pl.quat.x, pl.quat.y, pl.quat.z, pl.quat.w).normalize())
+    expect(pos(after).distanceTo(pos(before).applyQuaternion(turn)) / pos(before).length()).toBeLessThan(1e-5)
+    expect(look(after).distanceTo(look(before).applyQuaternion(turn))).toBeLessThan(2e-4)
   })
 
   it('each has its image, small enough to be in the repository', () => {

@@ -39,6 +39,17 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### The homepage's Earth card opens on the day side
+
+At night over the Americas, the Earth card used to open on a nearly black globe with a thin lit crescent. Now, when the Pacific
+and South America are in the dark, it opens over the side of Earth where it's daytime, at the same height and angle, under the
+latest day's clouds.
+
+- Date: 2026-12-01
+- PR: [#394](https://github.com/celestiary/web/pull/394)
+- Epic: [#279](https://github.com/celestiary/web/issues/279) The interface: a design system, progressive reveal, phones and AR
+- Permalink: none
+
 ### Smoother low over Earth: Cesium now draws on a page of its own
 
 Earth's detailed terrain and imagery (and the Moon's and Mars's) now come from Cesium running on a page of its
