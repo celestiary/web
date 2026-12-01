@@ -177,7 +177,9 @@ async function capture(browser, base, card, opts) {
     }
   })
   await page.route(/googletagmanager/, (route) => route.abort())
-  await page.goto(`${base}#${card.hash}`)
+  // Cesium on this page (?cesium=page): no guest page from another site,
+  // and its frames are the guest's (design/CesiumGuest.md).
+  await page.goto(`${base}?cesium=page#${card.hash}`)
   await page.waitForFunction(() => window.c?._reveal?.done, null, {timeout: READY_TIMEOUT_MS, polling: POLL_MS})
   if (!opts.cesium) {
     // Celestiary's own Earth, as the homepage's tour draws it.

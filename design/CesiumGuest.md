@@ -1,9 +1,11 @@
 # Cesium as a cross-origin guest
 
-*Proposed 2026-10-24.  Phase 0 measured; phase 1 built: Earth's Cesium from
-the guest page, behind `?cesium=iframe` (below).*
+*Proposed 2026-10-24; phases 0 to 4 built.  **The default since
+2026-12-01**: every body's Cesium runs on a guest page, `?cesium=page` for
+Cesium on celestiary's own page, and a body whose guest page fails, or
+doesn't answer in 45 s, falls back to it (below, "The default").*
 
-**Decided (2026-10-24; hosting revised 2026-10-27):**
+**Decided (2026-10-24; hosting revised 2026-10-27; the default 2026-12-01):**
 - the guest is served from a site of its own, so it runs in a process of
   its own: pablo-mayrgundter/cesium-portal's Pages,
   `https://pablo-mayrgundter.github.io/cesium-portal/` (Hosting, below).  A
@@ -803,7 +805,36 @@ looks on a real GPU while tiles stream; the preview is where to look.
    phase 0's numbers allow.  Decide then whether the iframe becomes the
    default or stays an option.  *Built (above).*
 
+## The default
+
+Since 2026-12-01 the guest page is the default (`guestOptions`): every
+body's Cesium runs on one, the frames waited for as before (`cesiumWait=0`,
+never waiting, stays an option: at 377 m with ion's terrain the guest never
+settled with it, not understood yet, #314).  The measurements that decided
+it, on the M2 (2026-12-01, `?perf=1`):
+- at 5,700 km both ways run at the display's 60 fps, and look alike;
+- at 377 m over Australia, ion's terrain streaming, the guest page is
+  faster: 36.6 fps (5th percentile 15.1) against 28.4 (21.2) on the page,
+  Cesium's work on celestiary's thread 1.8 ms a frame against 22.8.  The
+  frame waits 13 ms for the guest's, less than the work it moves off.
+
+`?cesium=page` puts Cesium back on celestiary's own page; `?cesium=iframe`,
+the switch before, still works.  The tools that read Cesium's widget on the
+page ask for it: `yarn parity`, the narrow-field script, the homepage's
+cards (whose frames are the guest's, pixel for pixel) and
+`yarn cesium-guest-check`'s same-page side.
+
+**A body whose guest page fails** (its `cesium:error`, a failed import, or
+no `netgl:ready` within `GUEST_READY_MS`, 45 s: the guest loads Cesium as
+this page would) falls back to Cesium on this page (`GuestPages.fallBack`,
+from `CesiumLayers._fail`), from the next frame, with a warning in the console; a failure
+there is an error, as before.  Headless, with the guest's host refusing
+every request: the fallback at 45 s, Earth's Cesium shown on the page at
+62 s.
+
 ## Open questions
 
 - Does New York move with Earth, or stay on the same page (which would
-  keep the same-page Cesium for Earth while New York is on)?
+  keep the same-page Cesium for Earth while New York is on)?  It moved
+  with it: with the guest page the default, the city is drawn by the guest
+  page's Cesium (phase 4), and by the page's when the body falls back.

@@ -526,8 +526,43 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     expect(guests).toEqual(['earth', 'moon', 'mars'])
     // The guest pages' code, loaded with the first (none in the first load).
     expect(L.guests).toBeInstanceOf(GuestPages)
-    expect(L.bodies.moon).toEqual({status: 'loading'})
+    expect(L.bodies.moon).toEqual({status: 'loading', guest: true})
   })
+
+  it('falls back to Cesium on this page for a body whose guest page fails', async () => {
+    const L = new CesiumLayers({})
+    L.guestPage = 'https://guest.example/cesium-guest.html'
+    const guests = []
+    L._loadGuest = (name) => {
+      guests.push(name)
+      L.bodies[name] = {status: 'loading', remote: true, iframe: {remove: () => guests.push(`${name} removed`)}}
+      return Promise.resolve()
+    }
+    await L._load('earth')
+    const warn = console.warn
+    console.warn = () => {}
+    try {
+      // It failed (its error, or no answer in time: GuestPages.load).
+      L._fail('earth', new Error('no answer'))
+    } finally {
+      console.warn = warn
+    }
+    expect(guests).toEqual(['earth', 'earth removed'])
+    // Gone, so the next frame loads it again, this time on this page.
+    expect(L.bodies.earth).toBeUndefined()
+    expect(L.guests.onPage.has('earth')).toBe(true)
+    const error = console.error
+    console.error = () => {}
+    try {
+      await L._load('earth')
+    } finally {
+      console.error = error
+    }
+    // Not the guest page again: on this page (no Cesium in tests, so it
+    // fails there, and a failure on this page is an error, as before).
+    expect(guests).toHaveLength(2)
+    expect(L.bodies.earth.status).toBe('error')
+  }, 30000)
 
   it('sends Earth\'s sea ice: the day this page\'s map shows, and the \'W\' setting', () => {
     const {L, body, posted} = setup()
