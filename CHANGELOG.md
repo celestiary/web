@@ -37,6 +37,19 @@ open; not a polish or a lesser feature. **`Kind: fix` marks a fix**: something t
 wrong or a regression and now isn't; anything that adds or improves what you can see or do is a
 feature, the default. Featured and kind are independent: a major fix can be featured.
 
+## December 2026
+
+### The homepage's Earth card opens on the day side
+
+At night over the Americas, the Earth card used to open on a nearly black globe with a thin lit crescent. Now, when the Pacific
+and South America are in the dark, it opens over the side of Earth where it's daytime, at the same height and angle, under the
+latest day's clouds.
+
+- Date: 2026-12-01
+- PR: [#394](https://github.com/celestiary/web/pull/394)
+- Epic: [#279](https://github.com/celestiary/web/issues/279) The interface: a design system, progressive reveal, phones and AR
+- Permalink: none
+
 ## November 2026
 
 ### Switch the Sun's view, and replay its eruptions
