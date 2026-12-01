@@ -156,8 +156,11 @@ export const STATIC_BUDGET = {
   // its info panel (ControlPanel.viewHtml and its wiring, SunLayers
   // chooseView, the hooks): 1.5 KB.  Main then grew to 2,520.3 (local), so
   // 2,522 with the Earth card turned to the day side (home.js cardLink, #394:
-  // 0.6 KB), and the KB for the ion token's build.
-  totalMinifiedKB: 2522,
+  // 0.6 KB), and the KB for the ion token's build.  2,519 (local; main
+  // 2,521), so 2,521, with Cesium's exact depth at every height and the
+  // alpha's distance retired (#392 phase 2: distance.js, the decode's
+  // decodeDistance, _frameDistanceScale and the guest pages' _sent gone).
+  totalMinifiedKB: 2521,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
