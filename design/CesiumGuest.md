@@ -593,7 +593,7 @@ triangles, staged a chunk a frame.
 it's an imagery layer made from the sea ice node's map.  The guest page
 draws the same layer from a map of its own:
 - Each of Earth's views carries `seaIce: {day, on}`
-  (`CesiumLayers._seaIceView`, from `_guestViewOf`): the day the host's map
+  (`GuestPages._seaIceView`, in `postViews`): the day the host's map
   shows and the `W` setting.  Null for a body without sea ice; the day is
   null until the host's map has one.
 - The guest page imports the sea ice's chunk the first time a view asks
@@ -612,7 +612,7 @@ draws the same layer from a map of its own:
 - The guest page's build: the sea ice's chunk is 10 KB, and three.js, which
   it shares with the page's own code, moves out of `guest.js` into a chunk
   of its own (287.6 KB in two files where it was 286.6 KB in one).  The
-  app's first load grows 252 bytes minified (`_seaIceView`).
+  app's first load doesn't grow (`_seaIceView` is in the guest pages' chunk).
 
 Checked headless (SwiftShader, 480×360, no ion, the clouds off, GIBS through
 Node; 2026-12-01): 2026-04-15 15:00 UTC from 2.6 Earth radii over 62° N
@@ -717,6 +717,22 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   second day or lights part in one drain, with the replay's GL state put
   back (`_clearColor`).  Headless at that view, every frame's ground reads
   152 and its sky 139, as the page's layer, where it ranged 135 to 179.
+- **A held frame finishes with its scene's pose.**  A frame waits for the
+  guest's after its scene is drawn, and finishes in a later task (the
+  guest's message, or the next animation frame).  A drag moves the camera
+  in its `pointermove` handler (`dragControls.js`), which can run during
+  that wait, so the rest of the frame (the composite's correction, the cloud
+  shell, the atmosphere, the labels) drew for the new pose while the scene
+  and an in-step guest frame were the old: rotating the globe quickly, the
+  ground slid under the clouds and settled when the drag stopped, the same
+  with `?cesiumReproject=0`, and never on the page's own Cesium, which
+  holds no frame (the maintainer's M2 at 5,700 km over Australia).
+  `ThreeUi._drawFrame` now puts the held pose back for the frame and the
+  live one after (`guestWait.moved` counts them).  Headless, with the camera
+  moved half a step during each hold, the shell drew 27 km off the scene's
+  pose on every held frame; now 0, and Cesium's ground matches its in-step
+  truth on all 31 frames.  The checks never moved the camera from an event,
+  which is why they didn't see it.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of

@@ -7,7 +7,7 @@ import {SEA_ICE_RGB} from '../scene/seaice/seaIceShader.js'
  * layer of the day's map (cesium/seaIceLayer.js), from a map of this page's
  * own (seaice/SeaIceMap.js), which fetches the day's tiles from NASA GIBS.
  * The host sends the day its map shows and whether the ice is shown (the 'W'
- * setting) in each view (`view.seaIce`, CesiumLayers._seaIceView), never the
+ * setting) in each view (`view.seaIce`, GuestPages._seaIceView), never the
  * map's bytes.  The map's code is a chunk, imported once the view first asks
  * for ice; with none asked for (another body, a host before it, 'W' off from
  * the start), none is loaded or fetched.  GIBS's credit is the host's: its

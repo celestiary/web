@@ -1001,7 +1001,7 @@ ice's chunk and is called from `_setCesiumView` through the node
 
 **On the Cesium guest page** (`?cesium=iframe`; design/CesiumGuest.md) the
 same layer is drawn from a map of the guest's own.  Each of Earth's views
-carries `seaIce: {day, on}` (`CesiumLayers._seaIceView`): the day this page's
+carries `seaIce: {day, on}` (`GuestPages._seaIceView`): the day this page's
 map shows and the `W` setting.  The guest page imports the sea ice's chunk
 the first time a view asks for ice, fetches that day's tiles from GIBS itself
 (`SeaIceMap.show`), and syncs the layer as this page does

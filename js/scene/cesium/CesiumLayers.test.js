@@ -547,7 +547,7 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     shown = false
     expect(post()).toEqual({day: '2026-04-14', on: false})
     // A body without sea ice (a descriptor with none), and another body.
-    expect(L._seaIceView({name: 'earth'})).toBe(null)
+    expect(L.guests._seaIceView({name: 'earth'})).toBe(null)
     body.waiting = null
     L.bodies.mars = {...body, receiver: {post: (msg) => posted.push(msg)}}
     L._postGuestViews([{name: 'mars', node: {name: 'mars', seaIce: earth.seaIce}}])

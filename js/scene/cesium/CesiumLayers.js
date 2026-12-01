@@ -1380,7 +1380,7 @@ export default class CesiumLayers {
   /**
    * A body's view for its guest page (GuestPages.postViews): _viewOf's, and
    * for Earth the city's range from it, for the layers control
-   * (_publishNewYork), and its sea ice (_seaIceView).
+   * (_publishNewYork).
    *
    * @param {string} name
    * @param {object} node
@@ -1390,33 +1390,8 @@ export default class CesiumLayers {
     const view = this._viewOf(name, node)
     if (name === 'earth') {
       this._newYorkRange = newYorkRange(view.position, view.heightM)
-      view.seaIce = this._seaIceView(node)
     }
     return view
-  }
-
-
-  /**
-   * Earth's sea ice for its guest page (cesium-guest/seaIce.js; CESIUM.md,
-   * "Sea ice"): the day this page's map shows, which the guest page fetches
-   * from GIBS itself and draws as this page's Cesium does, and whether it's
-   * shown (the 'W' setting).  The day, not the map's bytes: 41 KB of tiles
-   * from GIBS against 820 KB a day across the wire.  This page's map holds
-   * its day while the date runs or steps (SeaIceMap.update), so the guest's
-   * does too.
-   *
-   * @param {object} node Earth's rotating node
-   * @returns {?{day: ?string, on: boolean}} Null for a body with no sea ice;
-   *   the day is null until this page's map has one
-   */
-  _seaIceView(node) {
-    if (!node.seaIce) {
-      return null
-    }
-    return {
-      day: node.seaIce.userData.map?.status.date ?? null,
-      on: this.ui.sceneManager?.seaIceShown?.() ?? true,
-    }
   }
 
 

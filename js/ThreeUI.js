@@ -205,6 +205,10 @@ export default class ThreeUi {
     this.layers = new CesiumLayers(this)
     // Frames held for a Cesium guest's, and the time they waited (_drawFrame).
     this.guestWait = {frames: 0, ms: 0}
+    // The camera's pose a held frame's scene was drawn with, and the live
+    // pose input moved it to during the hold (_drawFrame).
+    this._heldPose = {position: new Vector3(), quaternion: new Quaternion()}
+    this._livePose = {position: new Vector3(), quaternion: new Quaternion()}
     this.initControls(this.camera)
     this.fs = new Fullscreen(this.container, () => this.onResize())
     window.addEventListener('resize', () => {
@@ -691,6 +695,8 @@ export default class ThreeUi {
     if (this.layers.awaitingGuests()) {
       this._frameHeld = true
       this._heldAt = performance.now()
+      this._heldPose.position.copy(this.camera.position)
+      this._heldPose.quaternion.copy(this.camera.quaternion)
       return
     }
     this._drawFrame()
@@ -710,12 +716,30 @@ export default class ThreeUi {
    * render (renderLoop) and then to the screen.
    */
   _drawFrame() {
+    // A held frame finishes with the pose its scene was drawn with.  A drag
+    // moves the camera in its pointermove handler (dragControls.js), which
+    // can run during the hold; the composite and the cloud shell then drew
+    // for the new pose and the scene for the old, and the guest's frame for
+    // the view it was posted: the ground slid under the clouds while the
+    // globe turned, with ?cesium=iframe only (design/CesiumGuest.md).  The
+    // live pose comes back after, for the next frame.
+    let moved = false
     if (this._frameHeld) {
       // How long frames waited for a guest's (design/CesiumGuest.md).
       const waited = performance.now() - this._heldAt
       this.guestWait.frames++
       this.guestWait.ms += waited
       this.layers.noteWait?.(waited)
+      const cam = this.camera
+      moved = !cam.position.equals(this._heldPose.position) || !cam.quaternion.equals(this._heldPose.quaternion)
+      if (moved) {
+        this._livePose.position.copy(cam.position)
+        this._livePose.quaternion.copy(cam.quaternion)
+        cam.position.copy(this._heldPose.position)
+        cam.quaternion.copy(this._heldPose.quaternion)
+        cam.updateMatrixWorld()
+        this.guestWait.moved = (this.guestWait.moved ?? 0) + 1
+      }
     }
     this._frameHeld = false
     // A held frame resumes in another task: _sceneRT again, whatever was
@@ -772,6 +796,11 @@ export default class ThreeUi {
       if (!this._canvasHeld) {
         this.showCanvas()
       }
+    }
+    if (moved) {
+      this.camera.position.copy(this._livePose.position)
+      this.camera.quaternion.copy(this._livePose.quaternion)
+      this.camera.updateMatrixWorld()
     }
     perf.frameEnd()
     this._frameRenderPanel?.frameEnd()
