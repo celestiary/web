@@ -1,6 +1,31 @@
 {
   "entries": [
     {
+      "id": "2026-12-01-smoother-low-over-earth-cesium-now-draws-on-a",
+      "date": "2026-12-01",
+      "headline": "Smoother low over Earth: Cesium now draws on a page of its own",
+      "text": "Earth's detailed terrain and imagery (and the Moon's and Mars's) now come from Cesium running on a page of its own, beside celestiary's, so its work no longer slows celestiary's. Low over terrain while tiles stream in, the frame rate went from 28 to 37 on a laptop; high up, nothing changes. If that page can't load, Cesium runs inside celestiary's page as before.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 391,
+          "url": "https://github.com/celestiary/web/pull/391"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730113jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null
+    },
+    {
       "id": "2026-11-24-switch-the-sun-s-view-and-replay-its-eruptions",
       "date": "2026-11-24",
       "headline": "Switch the Sun's view, and replay its eruptions",
