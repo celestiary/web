@@ -1,6 +1,6 @@
 # New York as a peer guest
 
-*Proposed 2026-12-01 ([#392](https://github.com/celestiary/web/issues/392)).  Phase 1 built (below): Cesium's exact depth from its guest page.*
+*Proposed 2026-12-01 ([#392](https://github.com/celestiary/web/issues/392)).  Phase 1 built (below): Cesium's exact depth from its guest page, then on the page too and at every height, the alpha's distance retired.*
 
 Slop New York, the three.js city of Manhattan, is drawn today *inside*
 Cesium's frame: Cesium calls it through `scene.externalRenderers` (our
@@ -40,7 +40,7 @@ celestiary                                   celestiary
 
 When the city came in (October 2026) Cesium ran on celestiary's page, and
 the only depth it handed celestiary was its distance packed into the
-frame's 8-bit alpha ([distance.js](../js/scene/cesium/distance.js)): a step
+frame's 8-bit alpha (`cesium/distance.js`, retired since: [CESIUM.md, atmospheres](../CESIUM.md#atmospheres)): a step
 of a few hundred metres to a kilometre, made for the atmosphere's haze.
 That can't stand a building's foot on the terrain, or let a ridge hide part
 of the city.  Drawing in Cesium's frame got exact occlusion for free.
@@ -72,7 +72,8 @@ sample the texture Cesium wrote, in its own context, if it knows which.
   from the alpha today, and only below 20 km (`TERRAIN_DEPTH_MAX_HEIGHT_M`),
   because 8 bits are too coarse higher up.  The exact depth would serve it
   at every height, and the alpha's encoding (distance.js, its post-process
-  stage, `uDistanceScale`, the late frames' scales, #352) could go.
+  stage, `uDistanceScale`, the late frames' scales, #352) could go.  (Both
+  done: below.)
 
 ### The prototype (2026-12-01)
 
@@ -136,14 +137,85 @@ current camera's projection).
   | 12 km over the Gulf | 4.2e-7 (1.2e-6, 1.8e-6): 6 mm at 15 km | 8.8e-3 (2.5e-2, 3.5e-2): 130 m |
   | 377 m over Australia, to the horizon | 3.4e-4 (1.3e-3, 2.3e-3): the grazing angle, as in the prototype | 1.3e-2 (4.9e-2, 7.2e-2) |
 
-- **Not changed yet:** the depth is still written only below 20 km
+- **Then not changed:** the depth was still written only below 20 km
   (`_terrainDepth`, `TERRAIN_DEPTH_MAX_HEIGHT_M`), and the alpha's encoding
-  stays, for `?cesium=page` (whose Cesium context isn't the replay's: its
-  depth is in its own context, not celestiary's) and for a guest that names
-  no texture.  Lifting the 20 km gate is the next step, with the haze from
-  orbit checked by eye; then the alpha can go.  A late, corrected frame's
-  depth is drawn in the correction's view like its colour (the globe-depth
-  framebuffer is a screen target), but only in-step frames were measured.
+  stayed, for `?cesium=page` and for a guest that names no texture.  Both
+  went next (below).
+
+### Built: at every height, on the page too, the alpha retired (2026-12-01)
+
+- **At every height.**  `_terrainDepth` is now "the frame has Cesium's
+  exact depth, and the crossfade is over": no height gate.  The 20 km gate
+  was for the alpha's 8 bits; the depth texture is exact from the ground
+  to as far as Earth's layer draws.  While the terrain's depth is written,
+  the ground sphere's isn't (`_writeGroundDepths`), as below 20 km before;
+  during the crossfade (`_drawFadingSurfaces`) neither changes.
+- **On the page too.**  `?cesium=page` records Cesium through the same
+  NetGL machinery, a same-page link (`makeNetGLImmediateLink`) whose
+  replay makes every GL object in celestiary's context: its depth texture
+  is there, as the guest page's is (the "its depth is in its own context"
+  above was wrong).  `cesium-guest/depth.js pageDepth` takes the texture
+  by the recorder's id (`body.guest.core.idOf`, the link's
+  `replay.handleOf`) and the near and far from the scene's one frustum
+  (`frustumCommandsList`, as portal-netgl's `cesiumFrameEnd` reads them),
+  right after the day frame's render; `CesiumLayers._exactDepth` picks it
+  or `GuestPages.depthOf`.
+- **One frustum everywhere.**  Measured from 12 km to 300,000 km, Cesium
+  drew one frustum each time: near is the camera's 0.1 m up to 2,000 km at
+  least (far 9.2e6 m there, a ratio of 1e8 against log depth's 1e9), and by
+  20,000 km near has moved out to the globe's bounding distance (19,916 to
+  33,010 km).  Earth's layer draws out to its mesh range (500 radii, 3.2
+  million km, at the initial field) or until it's under 2 pixels in radius.
+  A frame of several frusta would take the ground sphere's depth (no
+  projection, `depthOf` null), as would a guest page before `GUEST_VERSION`
+  7.
+- **The alpha retired.**  With both paths exact, the distance stage
+  (`distance.js`, Cesium's one post-process stage), `uDistanceScale`,
+  `decodeDistance` and the late frames' scales (#344's `_sent`,
+  `drainedView`, `_frameDistanceScale`) went.  Cesium now runs no
+  post-process stage, so its frame is its globe-depth framebuffer copied to
+  the screen, a full-screen pass less in every Cesium frame (the night
+  lights' too), and its alpha is coverage again.  Mars's tileset: Cesium
+  makes its globe-depth framebuffer whenever the context has depth
+  textures (`View.js`), globe or not, so `depthTextureId` finds a tileset's
+  depth the same way; not checked on Mars here (no ion: Mars and the Moon
+  aren't offered without the token).  **The break:** a guest page before
+  `GUEST_VERSION` 7 (none deployed since #399) now gives no terrain depth
+  at all, so its ridges over the sphere's horizon read as sky (#141's bug)
+  until it updates; production's guest page deploys with main, and a PR
+  preview loads its own.
+- **Checked headless** (the same harness, celestiary's depth buffer after a
+  whole frame through the loop against `globe.pick` through 345 pixel
+  centres, the guest page; no ion, so the ellipsoid), relative error,
+  median (p95, max):
+
+  | view | now | main |
+  |---|---|---|
+  | 12 km over the Gulf | 3.4e-7 (8.5e-7, 1.3e-6) | the same (exact since phase 1) |
+  | 40 km over the Gulf | 3.4e-7 (1.0e-6, 1.7e-6) | 4.5e-3 (6.0e-3, 6.2e-3): the sphere's depth, 190 m |
+  | 40 km over Australia, to the horizon | 7.3e-5 (4.1e-4, 1.5e-3) | 7.6e-3 (2.0e-2, 6.1e-2) |
+  | 400 km over the Gulf | 1.2e-6 (4.0e-6, 5.9e-6) | 5.1e-4 (1.2e-3, 1.4e-3) |
+  | 400 km over Australia, to the limb | 8.1e-5 (2.7e-4, 9.6e-4) | 3.7e-3 (1.2e-2, 2.2e-2) |
+  | 377 m over Australia, to the horizon | 3.4e-4 (1.3e-3, 2.3e-3) | the same |
+  | 2,000 km, the limb | 9.9e-5 (3.5e-4, 4.6e-4) | 2.4e-3 (5.0e-3, 7.6e-3) |
+  | 20,000 km; 100,000 km; 300,000 km | 3.2e-5; 1.5e-4; 3.0e-5 (51, 4 and 1 pixels on the globe) | |
+
+  `?cesium=page`: 3.1e-7 at 12 km, 3.9e-7 at 40 km, 1.1e-6 at 400 km,
+  6.9e-5 at 2,000 km.  The sphere's depth was off because the sphere isn't
+  Cesium's ellipsoid (the camera is placed at the same height over each,
+  so they meet under it and part away from it); the rest at the limb is
+  the grazing angle, a pixel's centre against the texel.
+- **The haze**, the same frames with the atmosphere on, the clock paused
+  at the link's time, main against this: from 2,000 km identical (the limb
+  too); from 400 km, over the Gulf and over Australia to the limb, within
+  one level everywhere; from 40 km over the Gulf within three levels (193 of
+  76,400 pixels over two), and over Australia to the horizon within six,
+  the haze in the band below the horizon a shade darker (half a level on
+  average), where the ellipsoid's distance replaced the sphere's; at 377 m
+  identical.  Not visible side by side.  No rings or speckle: those
+  were the alpha's steps, and there are none now.  (A first pair without
+  the clock paused differed by up to 62 levels at the clouds' edges: Earth
+  turned under the camera between the two loads.)
 
 ## The city's guest page
 
@@ -179,7 +251,8 @@ current camera's projection).
   holds the nearest frustum's, and the frame-end has no projection.  The
   prototype measures how often that is over the city.
 - The same-page fallback: with `?cesium=page`, Cesium's depth is in
-  celestiary's context already (the same lookup, without the wire).
+  celestiary's context already (the same lookup, without the wire; built,
+  `pageDepth`, below).
 
 ## Phases
 
@@ -193,8 +266,7 @@ current camera's projection).
    (`yarn cesium-guest-check --nyc`), and timed on the M2 (`?perf=1`).
 3. **Retire the hook**: New York off `externalRenderers`; the
    `external-render-pass` patch dropped (or proposed upstream as a general
-   hook, separately); the alpha's distance retired if phase 1 serves the
-   atmosphere at every height.
+   hook, separately).  (The alpha's distance is retired already: below.)
 
 ## Open questions
 

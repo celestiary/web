@@ -10,6 +10,7 @@ import CesiumLayers, {
 import GuestPages, {guestWait} from './guestPages.js'
 import {SHOW_REFINING_SHARE, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
+import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
 import {SCREEN_STEP, sceneOfScreen} from '../screen.js'
 
@@ -147,6 +148,15 @@ describe('decode', () => {
     const {material} = new CesiumLayers({}).decode
     expect(material.depthTest).toBe(true)
     expect(material.depthFunc).toBe(AlwaysDepth)
+  })
+
+  it('takes the depth from Cesium\'s depth texture, not a distance in alpha (#392)', () => {
+    const {fragmentShader, uniforms} = new CesiumLayers({}).decode.material
+    expect(fragmentShader).toContain('exp2(texture2D(tDepth, vUv).r * uDepth.y) - 1.0 + uDepth.x')
+    expect(fragmentShader).not.toContain('decodeDistance')
+    expect(uniforms.uDistanceScale).toBe(undefined)
+    // Cesium's frames carry no distance stage: their alpha is coverage.
+    expect(readFileSync(new URL('./cesiumBody.js', import.meta.url), 'utf8')).not.toContain('PostProcessStage')
   })
 })
 
@@ -474,7 +484,7 @@ function withGuests(L) {
 describe('a body on a guest page (?cesium=iframe)', () => {
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [2.7e7, 0, 0]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [2.7e7, 0, 0]})
     const posted = []
     const body = {
       status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
@@ -610,7 +620,7 @@ describe('a body on a guest page (?cesium=iframe)', () => {
 describe('a guest page\'s night lights', () => {
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [2.7e7, 0, 0]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [2.7e7, 0, 0]})
     L._nightInView = () => true
     // As _lightsShow, but at any exposure.
     L._lightsShow = (b) => Boolean(b.night && b.nightInView)
@@ -807,7 +817,7 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
 
   it('waits the short wait when its last frame could be corrected to the camera, the long one when not', () => {
     const {L, node} = setup()
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 1e7, position: [0, 0, 3 * R]})
+    L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [0, 0, 3 * R]})
     L.guests._netgl = netgl
     const body = {
       name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
@@ -830,34 +840,6 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     // Off: the long one again.
     L.guestReproject = false
     expect(post()).toBeCloseTo(L.guestWaitUncorrectedMs, 6)
-  })
-
-  it('a late frame\'s distances decode by its own view\'s scale', () => {
-    const {L} = setup()
-    const body = {remote: true, distanceScale: 4e4, drainedView: {distanceScale: 9e4}}
-    expect(L._frameDistanceScale(body)).toBe(9e4)
-    // On the page, or before any frame: the posted scale.
-    expect(L._frameDistanceScale({distanceScale: 4e4})).toBe(4e4)
-    expect(L._frameDistanceScale({remote: true, distanceScale: 4e4, drainedView: null})).toBe(4e4)
-  })
-
-  it('remembers each posted view\'s distance scale, and which one a day frame drained', () => {
-    const {L, node} = setup()
-    L._viewOf = () => ({size: [480, 300], heightM: 2e7, distanceScale: 7e5, position: [1, 2, 3]})
-    const body = {name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
-      receiver: {post: () => {}}}
-    L.bodies.earth = body
-    // Two day frames in one drain clear the first's colour (no GL here).
-    L.guests._clearColor = () => {}
-    L.guests.postViews([{name: 'earth', node}])
-    const id = body.posted
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id})
-    expect(body.drainedView).toEqual({distanceScale: 7e5})
-    // The lights part leaves it; a frame of an unknown view clears it.
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id, part: 'emission'})
-    expect(body.drainedView.distanceScale).toBe(7e5)
-    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 99999})
-    expect(body.drainedView).toBe(null)
   })
 
   it('the lights part is \'emission\' (GUEST_VERSION 3) or \'lights\' (before)', () => {
@@ -885,7 +867,7 @@ describe('New York on Earth\'s guest page', () => {
   const OVER = [1333000, -4655000, 4138000]
   const setup = () => {
     const L = withGuests(new CesiumLayers({}))
-    L._viewOf = () => ({size: [480, 300], heightM: 3000, distanceScale: 1e7, position: OVER})
+    L._viewOf = () => ({size: [480, 300], heightM: 3000, position: OVER})
     const posted = []
     const body = {
       status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0, steps: {},
@@ -1046,7 +1028,7 @@ describe('?cesiumWait', () => {
 })
 
 
-describe('Cesium\'s exact depth from a guest page (GuestPages.depthOf; design/NewYorkPeer.md)', () => {
+describe('Cesium\'s exact depth (GuestPages.depthOf, depth.js pageDepth; design/NewYorkPeer.md)', () => {
   // A perspective projection's z row for near and far, column-major.
   const projection = (n, f) => {
     const p = new Array(16).fill(0)
@@ -1082,6 +1064,46 @@ describe('Cesium\'s exact depth from a guest page (GuestPages.depthOf; design/Ne
     expect(L.guests.depthOf({...body, depthTexture: 9})).toBe(null)
     // A receiver before portal-netgl 0.6.12 has no handleOf.
     expect(L.guests.depthOf({...body, receiver: {replay: {}}})).toBe(null)
+  })
+
+  it('from Cesium on this page: its depth texture by the recorder\'s id, and its one frustum', () => {
+    const texture = {_texture: {gl: 'shadow texture'}}
+    const scene = {
+      frustumCommandsList: [{near: 0.1, far: 26000.5}],
+      _environmentState: {useGlobeDepthFramebuffer: true},
+      _view: {globeDepth: {colorFramebufferManager: {getDepthStencilTexture: () => texture}}},
+    }
+    const core = {idOf: (t) => (t === texture._texture ? 3 : null)}
+    const replay = {handleOf: (id) => (id === 3 ? {gl: 'depth texture'} : null)}
+    const d = pageDepth(scene, core, replay)
+    expect(d.texture).toEqual({gl: 'depth texture'})
+    expect(d.near).toBe(0.1)
+    expect(d.logRange).toBeCloseTo(Math.log2(26000.5 - 0.1 + 1), 9)
+    // Several frusta, no core or replay, a texture the replay doesn't know: none.
+    expect(pageDepth({...scene, frustumCommandsList: [{near: 0.1, far: 1e8}, {near: 1e8, far: 1e17}]}, core, replay)).toBe(null)
+    expect(pageDepth(scene, null, replay)).toBe(null)
+    expect(pageDepth(scene, core, {})).toBe(null)
+    expect(pageDepth(scene, {idOf: () => 9}, replay)).toBe(null)
+    // CesiumLayers asks the page's body's link for it.
+    const L = new CesiumLayers({})
+    expect(L._exactDepth({widget: {scene}, guest: {core}, link: {replay}}).texture).toEqual({gl: 'depth texture'})
+    expect(L._exactDepth({widget: {scene}})).toBe(null)
+  })
+
+  it('is written at any height where the frame has it, else the ground sphere\'s depth', () => {
+    const L = new CesiumLayers({})
+    L.bodies.earth = {heightM: 4e5, exactDepth: {near: 0.1, logRange: 20}}
+    // From orbit, which before #392's phase 2 took the sphere's depth (8 bits of distance were too coarse).
+    expect(L._terrainDepth('earth')).toBe(true)
+    L.bodies.earth.heightM = 3e7
+    expect(L._terrainDepth('earth')).toBe(true)
+    // Not during the crossfade, while celestiary's surface is drawn over it.
+    L.bodies.earth.fadeStart = L._now
+    expect(L._terrainDepth('earth')).toBe(false)
+    delete L.bodies.earth.fadeStart
+    // Without Cesium's depth (several frusta, an older guest page), not even low down: the sphere's.
+    L.bodies.earth = {heightM: 300, exactDepth: null}
+    expect(L._terrainDepth('earth')).toBe(false)
   })
 
   it('is taken from the guest\'s status', () => {

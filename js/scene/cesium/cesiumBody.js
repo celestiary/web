@@ -1,7 +1,6 @@
 import {dataUrl} from '../../dataUrl.js'
 import {DISPLAY_GAIN} from '../../shared.js'
 import {CESIUM_BODIES} from './bodies.js'
-import {DISTANCE_SCALE_M, DISTANCE_STAGE_GLSL} from './distance.js'
 import {baseTexelMeters, ionImageryAltitude} from './ionImagery.js'
 import {LOG_ENCODE_GLSL} from './encoding.js'
 import {RELIEF_GLSL} from './relief.js'
@@ -39,15 +38,15 @@ import {absoluteUrl, addDetail, createSeason, monthlyBaseLayer, updateSeason} fr
  * @param {string|null} opts.token Cesium ion's, or none
  * @param {function(object): void} opts.onError A render or load failure
  * @returns {object} The body: {name, Cesium, widget, ellipsoid, credits,
- *   night, customShader, ion, month, tileset (once loaded), distanceScale,
- *   heightM, frames}
+ *   night, customShader, ion, month, tileset (once loaded), heightM,
+ *   frames}
  */
 export function createWidget(Cesium, name, {container, contextOptions, creditContainer, creditViewport, month, token, onError}) {
   const config = CESIUM_BODIES[name]
   if (token) {
     Cesium.Ion.defaultAccessToken = token
   }
-  const body = {name, Cesium, credits: creditContainer, month, frames: 0, distanceScale: DISTANCE_SCALE_M}
+  const body = {name, Cesium, credits: creditContainer, month, frames: 0}
   const ellipsoid = Cesium.Ellipsoid[config.ellipsoid]
   Cesium.Ellipsoid.default = ellipsoid
   const monthBase = config.monthlyImagery ? monthlyBaseLayer(Cesium, config.monthlyImagery, month) : null
@@ -152,19 +151,14 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
       litSurfaceOnly(scene.globe, config.albedoFloor ?? 0)
       scene.fog.enabled = false
     }
-    // The terrain's own depth for the distance stage: without
-    // depthTestAgainstTerrain, Cesium clears a globe's depth after
-    // drawing it and draws the ellipsoid's in its place, so the stage
-    // read the ellipsoid, and the cleared far plane above its horizon,
-    // where the ridges are.  A tileset keeps its own.
+    // The terrain's own depth in the scene's depth texture, which the host
+    // reads (CesiumLayers._exactDepth): without depthTestAgainstTerrain,
+    // Cesium clears a globe's depth after drawing it and draws the
+    // ellipsoid's in its place, so the depth held the ellipsoid, and the
+    // cleared far plane above its horizon, where the ridges are.  A
+    // tileset keeps its own.
     scene.globe.depthTestAgainstTerrain = true
   }
-  // Each pixel's distance, in alpha (distance.js).
-  scene.postProcessStages.add(new Cesium.PostProcessStage({
-    name: 'celestiary_distance',
-    fragmentShader: DISTANCE_STAGE_GLSL,
-    uniforms: {distanceScale: () => body.distanceScale},
-  }))
   scene.atmosphere.dynamicLighting = Cesium.DynamicAtmosphereLightingType.SCENE_LIGHT
   if (scene.skyAtmosphere) {
     scene.skyAtmosphere.show = config.atmosphere
@@ -198,8 +192,8 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
  *     side; frames.cesiumFov);
  *   size: [w, h], the frame's CSS pixels;
  *   detail: the screen-space error's scale (detail.js);
- *   fovyRad, heightM, distanceScale: the host's vertical fov, the camera's
- *     height over the sphere, and the scale of the distance in alpha;
+ *   fovyRad, heightM: the host's vertical fov and the camera's height over
+ *     the sphere;
  *   sunDirection: the direction the Sun's light travels, ECEF;
  *   month: 1-12, and monthBlend: {a, b, w}, the two months the date falls
  *     between and the share of b (monthly.js monthBlendOfJulianDay); a host
@@ -216,7 +210,6 @@ export function applyView(body, view) {
     container.style.height = `${height}px`
   }
   body.heightM = view.heightM
-  body.distanceScale = view.distanceScale
   // Set directly, not through camera.setView: setView converts direction
   // and up to heading, pitch and roll in the local east-north-up frame and
   // back, and near pitch −90° (looking at the body's centre, as on
