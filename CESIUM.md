@@ -1000,8 +1000,13 @@ the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 picture is in, then the old one removed, so there's no frame without ice;
 its alpha is the map's fade, 0 with the sea ice off.  While the clock steps
 the picture is the atlas's frame (640 × 320, `SeaIceMap.picture`), remade
-as the frame moves on, at most every 250 ms.  A replaced layer is removed
-at once and destroyed once the tiles have settled (below).  It rides in the sea
+as the frame moves on, at most every 250 ms.  A new layer goes in under the
+shown one, which stays until the globe's tiles have the new picture (three
+frames, then `globe.tilesLoaded`, or 1.5 s): a layer just added draws nothing
+until its imagery is on the tiles, and swapped in the same frame the ice
+blinked off, about once a month of Earth breathing, when a new month's Blue
+Marble kept the tiles loading.  The layer it replaces is then removed and
+destroyed once the tiles have settled (below).  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
 (`userData.syncCesium`).
 
