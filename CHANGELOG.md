@@ -39,6 +39,17 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### Earth's detailed ground comes in sooner up close
+
+Low over the ground, Earth's detailed terrain and imagery used to wait for every tile out to the horizon before showing,
+about a minute. It now comes in as soon as everything in view has a tile, and sharpens from there.
+
+- Date: 2026-12-01
+- PR: [#405](https://github.com/celestiary/web/pull/405)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+
 ### The sea ice breathes with the seasons
 
 Open *Earth breathing* and the Arctic's ice now grows through the winter and shrinks back each summer as the year runs,
