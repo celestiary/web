@@ -540,6 +540,8 @@ tried and dropped.
     `?hdr=0`, no WebGL2 sync objects) stalling on the GPU's backlog.  `counts.syncCalls` and `syncByName` are the calls that
     round-trip to the GPU process (`getError`, `getParameter`,
     `readPixels` ...), where the CPU waits without GPU work.
+    `hold` is a frame waiting for a Cesium guest page's frame: wall time,
+    the thread idle, outside the total (before it, `other` carried it).
     `cesium.shadow.<body>` is the second GL context, outside the total
     (in sync mode, how long it was waited on).  `counts` are per frame,
     by pass.  `gpu.unmaskedRenderer` and `devicePixelRatio` say which GPU
