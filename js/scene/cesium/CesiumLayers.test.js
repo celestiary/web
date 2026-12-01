@@ -604,6 +604,62 @@ describe('a guest page\'s night lights', () => {
     // The page's own link: no body, always Cesium's.
     expect(L._replayConfig(() => null).screenFramebuffer()).toBe('day')
   })
+
+  it('a second frame in one drain replaces the first\'s picture, not blended over it', () => {
+    // A late frame and the next land together: two day parts (and two
+    // lights parts) in one drain.  The screen's clears are depth only and
+    // its draws blend over, so the second part's target is cleared of the
+    // first's colour, with the replay's GL state left as it was.
+    const calls = []
+    const state = {fb: 'replay-fb', mask: [true, false, true, true], color: [0.1, 0.2, 0.3, 0.4], scissor: true}
+    const gl = {
+      DRAW_FRAMEBUFFER_BINDING: 'dfb', COLOR_WRITEMASK: 'mask', COLOR_CLEAR_VALUE: 'cc', SCISSOR_TEST: 'sc',
+      RASTERIZER_DISCARD: 'rd', DRAW_FRAMEBUFFER: 'DRAW', COLOR_BUFFER_BIT: 'COLOR',
+      getParameter: (p) => ({dfb: state.fb, mask: [...state.mask], cc: [...state.color]})[p],
+      isEnabled: (cap) => cap === 'sc' && state.scissor,
+      bindFramebuffer: (_, fb) => {
+        state.fb = fb
+        calls.push(`bind ${fb}`)
+      },
+      colorMask: (...m) => {
+        state.mask = m
+      },
+      clearColor: (...c) => {
+        state.color = c
+      },
+      enable: (cap) => cap === 'sc' && (state.scissor = true),
+      disable: (cap) => cap === 'sc' && (state.scissor = false),
+      clear: () => calls.push(`clear ${state.fb} ${state.mask.join()} ${state.color.join()} ${state.scissor}`),
+    }
+    const fbs = new Map()
+    const renderer = {getContext: () => gl, properties: {get: (rt) => ({__webglFramebuffer: fbs.get(rt)})}}
+    const L = withGuests(new CesiumLayers({renderer}))
+    const day = {}
+    const lights = {}
+    fbs.set(day, 'day').set(lights, 'lights')
+    L._cesiumTarget = () => day
+    L.guests.lightsTarget = () => lights
+    L.guests._prepareLights = () => {}
+    const body = {postedLights: true}
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 7})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 7, part: 'emission'})
+    // One frame: nothing cleared mid-replay.
+    expect(calls).toEqual([])
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 8})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 8, part: 'emission'})
+    expect(calls).toEqual([
+      'bind day', 'clear day true,true,true,true 0,0,0,0 false', 'bind replay-fb',
+      'bind lights', 'clear lights true,true,true,true 0,0,0,0 false', 'bind replay-fb',
+    ])
+    // The replay's state as it set it.
+    expect(state).toEqual({fb: 'replay-fb', mask: [true, false, true, true], color: [0.1, 0.2, 0.3, 0.4], scissor: true})
+    // The next drain starts afresh.
+    calls.length = 0
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 9})
+    expect(calls).toEqual([])
+  })
 })
 
 
@@ -722,6 +778,8 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     const body = {name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
       receiver: {post: () => {}}}
     L.bodies.earth = body
+    // Two day frames in one drain clear the first's colour (no GL here).
+    L.guests._clearColor = () => {}
     L.guests.postViews([{name: 'earth', node}])
     const id = body.posted
     L.guests._onPart(body, {type: 'netgl:frame-end', viewId: id})
