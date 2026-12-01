@@ -38,9 +38,25 @@ falls back to if its Cesium layer can't load.
   with the body *behind* the camera is another bug, neither layer's: the
   atmosphere pass's shell mirrored through the eye, [composition.md, the
   ray's end](js/scene/atmos/composition.md#the-rays-end)).  In range, Cesium
-  first renders unseen (no stencil) until its tiles for the view are
-  loaded, and celestiary's surface and atmosphere show meanwhile; only
-  then does the layer go active.  Tiles can't be fetched ahead of that:
+  first renders unseen (no stencil) until it can be shown, and
+  celestiary's surface and atmosphere show meanwhile; only then does the
+  layer go active.  On a guest page (the default), "can be shown" is
+  nothing in view is a hole (`tilesDrawable`; Cesium's high-priority load
+  queue, tiles with no renderable ancestor, empty, so every tile drawn has
+  terrain and some imagery); the finer tiles and ion's detail come in
+  after.  It was every tile in view loaded (`tilesReady`,
+  `globe.tilesLoaded`), which low over the ground took about 50 s on the
+  M2 (#314): not the terrain, but ion's detail imagery, about 860 tiles
+  each composed from Bing's and the Blue Marble's by one of two workers
+  (`detailImagery.js`), and a tile waiting for its detail counts as still
+  loading.  A gate in between, at most a quarter of the tiles drawn still
+  loading (`?cesiumShow=refined`, `SHOW_REFINING_SHARE`), took as long, for
+  the same reason; with the holes alone the layer came on at once.  The
+  guest page logs when each stage was first reached (`[cesium guest] earth
+  noHoles`, `drawable`, `tilesLoaded`, with the queues, requests and detail
+  tiles then).  `?cesiumShow=loaded` waits for every tile, as before; so
+  does a guest page that sends no `noHoles`, and `?cesium=page` (its gate is in
+  the first load).  Tiles can't be fetched ahead of that:
   Cesium requests them from its render loop, for the view it renders.
 - Going active, the layer crossfades in over a second (`FADE_MS`):
   celestiary's surface is drawn again over Cesium's, fading out (on its

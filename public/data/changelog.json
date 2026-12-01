@@ -1,6 +1,31 @@
 {
   "entries": [
     {
+      "id": "2026-12-01-earth-s-detailed-ground-comes-in-sooner-up-close",
+      "date": "2026-12-01",
+      "headline": "Earth's detailed ground comes in sooner up close",
+      "text": "Low over the ground, Earth's detailed terrain and imagery used to wait for every tile out to the horizon before showing, about a minute. It now comes in as soon as everything in view has a tile, and sharpens from there.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 405,
+          "url": "https://github.com/celestiary/web/pull/405"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null
+    },
+    {
       "id": "2026-12-01-detail-on-the-ground-right-under-you",
       "date": "2026-12-01",
       "headline": "Detail on the ground right under you",

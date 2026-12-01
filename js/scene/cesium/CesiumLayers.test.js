@@ -8,7 +8,7 @@ import CesiumLayers, {
   BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
 } from './CesiumLayers.js'
 import GuestPages, {guestWait} from './guestPages.js'
-import {sunlitShader} from './cesiumBody.js'
+import {SHOW_REFINING_SHARE, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -1368,5 +1368,55 @@ describe('the ground\'s light in the decode (CESIUM.md, "The ground\'s light")',
     const source = readFileSync('./js/scene/cesium/CesiumLayers.js', 'utf8')
     expect(source).toContain('vec3 sunLit = max(lit - albedo * uNightFloor, 0.0) / (1.0 - uNightFloor * (1.0 - uKeepFloor));')
     expect(source).toContain('lit = albedo * uNightFloor * uKeepFloor + sunLit * groundSunT(0.0, mu) + albedo * groundSky(0.0, mu);')
+  })
+})
+
+
+describe('when a body\'s layer comes on (tilesDrawable; #314)', () => {
+  const tile = {}
+  const globe = ({loaded = false, high = 0, medium = 0, drawn = 100} = {}) => ({frames: 3, widget: {scene: {globe: {
+    tilesLoaded: loaded,
+    _surface: {_tilesToRender: new Array(drawn).fill(tile), _tileLoadQueueHigh: new Array(high).fill(tile),
+      _tileLoadQueueMedium: new Array(medium).fill(tile)},
+  }}}})
+
+  it('once nothing in view is a hole and most of what\'s drawn is at its level, before every tile is in', () => {
+    expect(tilesDrawable(globe({medium: SHOW_REFINING_SHARE * 100}))).toBe(true)
+    expect(tilesDrawable(globe({loaded: true, medium: 90}))).toBe(true)
+  })
+
+  it('not with a hole, with most still refining, before a frame, or with nothing drawn', () => {
+    expect(tilesDrawable(globe({high: 1}))).toBe(false)
+    expect(tilesDrawable(globe({medium: 26}))).toBe(false)
+    // ?cesiumShow=noholes: only the holes count.
+    expect(tilesDrawable(globe({medium: 90}), Infinity)).toBe(true)
+    expect(tilesDrawable(globe({high: 1, medium: 90}), Infinity)).toBe(false)
+    expect(tilesDrawable({...globe(), frames: 0})).toBe(false)
+    expect(tilesDrawable(globe({drawn: 0}))).toBe(false)
+  })
+
+  it('as tilesReady for a body with no globe (a tileset)', () => {
+    expect(tilesDrawable({frames: 3, widget: {scene: {}}, tileset: {tilesLoaded: false}})).toBe(false)
+    expect(tilesDrawable({frames: 3, widget: {scene: {}}, tileset: {tilesLoaded: true}})).toBe(true)
+  })
+
+  it('from a guest page\'s status: once no holes; ?cesiumShow=refined or loaded, or an older guest, later', () => {
+    const L = withGuests(new CesiumLayers({}))
+    const body = {trips: [], iframe: {}}
+    const status = (fields) => L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, guest: 7, ...fields})
+    status({noHoles: true, drawable: false})
+    expect(body.drawable).toBe(true)
+    status({guest: 6})
+    expect(body.drawable).toBe(false)
+    L.guests.show = 'refined'
+    status({noHoles: true, drawable: false})
+    expect(body.drawable).toBe(false)
+    status({noHoles: true, drawable: true})
+    expect(body.drawable).toBe(true)
+    L.guests.show = 'loaded'
+    status({noHoles: true, drawable: true})
+    expect(body.drawable).toBe(false)
+    status({tilesLoaded: true})
+    expect(body.drawable).toBe(true)
   })
 })
