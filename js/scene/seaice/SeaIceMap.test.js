@@ -1,5 +1,7 @@
 import {describe, expect, it} from 'bun:test'
 import SeaIceMap, {mapLimit} from './SeaIceMap.js'
+import SeaIceAtlas from './SeaIceAtlas.js'
+import {ATLAS_HEIGHT, ATLAS_WIDTH, FRAME_BYTES} from './atlas.js'
 import {seaIceShaderMod, newSeaIceUniforms, setSeaIceMap, SEA_ICE_RGB} from './seaIceShader.js'
 import {MAP_WIDTH, TILE_PX, seaIceSource} from './seaIceSource.js'
 
@@ -194,5 +196,87 @@ describe('seaIceShaderMod', () => {
     expect(shader.fragmentShader).toContain('#include <normal_fragment_begin>')
     // The ice's colour decoded from sRGB: 0xe2 is 0.76 linear.
     expect(uniforms.uSeaIceColor.value.x).toBeCloseTo(0.7605, 3)
+  })
+})
+
+
+describe('the atlas while the clock steps', () => {
+  const index = {
+    years: {2026: {dates: ['2026-03-05', '2026-03-12']}},
+    median: {dates: ['01-01', '07-01']},
+  }
+  const files = {
+    2026: new Uint8Array(FRAME_BYTES * 2).fill(100, 0, FRAME_BYTES).fill(200, FRAME_BYTES),
+    median: new Uint8Array(FRAME_BYTES * 2).fill(10, 0, FRAME_BYTES).fill(30, FRAME_BYTES),
+  }
+  const newAtlas = (fetched = []) => new SeaIceAtlas({
+    url: (p) => `base/${p}`,
+    fetchJson: () => Promise.resolve(index),
+    fetchBytes: (url) => {
+      fetched.push(url)
+      return Promise.resolve(files[url.match(/(\w+)\.atlas$/)[1]])
+    },
+  })
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it('blends the frames either side, once their files are in', async () => {
+    const fetched = []
+    const atlas = newAtlas(fetched)
+    const out = new Uint8Array(ATLAS_WIDTH * ATLAS_HEIGHT)
+    const t = Date.parse('2026-03-06T18:00:00Z') // a quarter of the way
+    expect(atlas.frameInto(t, out)).toBe(null) // the index loads
+    await settle()
+    expect(atlas.frameInto(t, out)).toBe(null) // the year's file loads
+    await settle()
+    const br = atlas.frameInto(t, out)
+    expect(br.w).toBeCloseTo(0.25, 6)
+    expect(out[0]).toBe(125)
+    expect(fetched).toEqual(['base/large/earth/seaice/v1/2026.atlas'])
+    // Outside the record: the median year's.
+    atlas.frameInto(Date.parse('1961-04-01T00:00:00Z'), out)
+    await settle()
+    expect(atlas.frameInto(Date.parse('1961-04-01T00:00:00Z'), out).median).toBe(true)
+    expect(out[0]).toBeGreaterThan(10)
+    expect(out[0]).toBeLessThan(30)
+  })
+
+  it('stepping shows the atlas\'s frame, a stopped clock the day\'s map once it\'s in', async () => {
+    const tiles = []
+    const map = new SeaIceMap({enabled: true, atlas: newAtlas(), fetchTile: (url) => {
+      tiles.push(url)
+      return Promise.resolve(iceTile())
+    }})
+    const t = Date.parse('2026-03-06T18:00:00Z')
+    const NOW_ = Date.parse('2026-11-22T16:00:00Z')
+    for (let i = 0; i < 3; i++) {
+      map.update(t, NOW_, i, true)
+      await settle()
+    }
+    expect(map.current).toBe(map.atlasTexture)
+    expect(map.status.atlas).toMatchObject({a: '2026-03-05', b: '2026-03-12', median: false})
+    expect(tiles.length).toBe(0) // nothing asked of GIBS while stepping
+    const v = map.version
+    map.update(t, NOW_, 10, true)
+    expect(map.version).toBe(v) // the same frame: no upload
+    // The clock stops: the atlas holds until the day's map is in, then the day's.
+    map.update(t, NOW_, 100, false)
+    expect(map.current).toBe(map.atlasTexture)
+    map.update(t, NOW_, 1200, false)
+    await new Promise((r) => setTimeout(r, 5))
+    expect(map.current).toBe(map.texture)
+    expect(map.status).toMatchObject({date: '2026-03-06', atlas: null})
+    expect(map.picture(SEA_ICE_RGB).width).toBe(1280)
+  })
+
+  it('the atlas\'s picture for Cesium is the frame\'s size', async () => {
+    const map = new SeaIceMap({enabled: true, atlas: newAtlas()})
+    const t = Date.parse('2026-03-06T18:00:00Z')
+    for (let i = 0; i < 3; i++) {
+      map.showAtlas(t)
+      await settle()
+    }
+    const pic = map.picture(SEA_ICE_RGB)
+    expect([pic.width, pic.height]).toEqual([ATLAS_WIDTH, ATLAS_HEIGHT])
+    expect(pic.data[3]).toBe(125)
   })
 })

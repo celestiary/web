@@ -998,7 +998,10 @@ has the numbers).  It needs no ocean mask: the map is 0 on land but where
 the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 (before 2002) leaves a fringe there.  A new day's layer is added once its
 picture is in, then the old one removed, so there's no frame without ice;
-its alpha is the map's fade, 0 with the sea ice off.  It rides in the sea
+its alpha is the map's fade, 0 with the sea ice off.  While the clock steps
+the picture is the atlas's frame (640 × 320, `SeaIceMap.picture`), remade
+as the frame moves on; one build at a time, so it follows as fast as a build
+takes.  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
 (`userData.syncCesium`).
 
@@ -1011,7 +1014,12 @@ the first time a view asks for ice, fetches that day's tiles from GIBS itself
 (`cesium-guest/seaIce.js`).  The day, not the map: 41 KB of tiles from GIBS
 once a day, against 820 KB of map across the wire.  This page's map has
 already found the day whole, so the guest's is the same picture, and it
-holds its day while the date runs or steps because this page's does.  The
+holds its day while the date runs because this page's does.  While the
+clock steps by days (Earth breathing) this page draws the bundled atlas's
+frames (Planet.md, "The atlas"), and the view carries `atlas`, the time
+they're for, in place of a day: the guest blends the same frames from the
+same files, read from this page's data (`dataUrl`), and draws no GIBS day
+until `atlas` is null again.  The
 guest's map fades in from its own first frame drawn, a second or so after
 this page's.  GIBS's credit is this page's: its map is of the same day and
 shown by the same switch (Planet.newSeaIceNode).  A guest page before

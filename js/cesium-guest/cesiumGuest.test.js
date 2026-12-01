@@ -106,9 +106,10 @@ describe('credits across the iframe', () => {
 describe('Earth\'s sea ice on the guest page', () => {
   // The map's module as the chunk has it, its map and layer faked.
   const fakeModule = () => {
-    const calls = {loads: 0, shown: [], synced: []}
+    const calls = {loads: 0, shown: [], atlas: [], synced: [], opts: null}
     class FakeMap {
-      constructor() {
+      constructor(opts) {
+        calls.opts = opts
         this.status = {date: null, ready: false}
         this.version = 0
         this.drawnCalls = 0
@@ -116,6 +117,10 @@ describe('Earth\'s sea ice on the guest page', () => {
 
       show(day) {
         calls.shown.push(day)
+      }
+
+      showAtlas(ms) {
+        calls.atlas.push(ms)
       }
 
       drawn() {
@@ -171,6 +176,21 @@ describe('Earth\'s sea ice on the guest page', () => {
     expect(first.map.drawnCalls).toBe(1)
     expect(calls.shown).toEqual(['2026-04-15', '2026-04-16'])
     expect(ice.status()).toMatchObject({version: 0, gain: 1})
+  })
+
+  it('blends the host\'s atlas frame while its clock steps, from the host\'s data', async () => {
+    const {calls, load} = fakeModule()
+    const ice = guestSeaIce(load)
+    ice.apply({}, {day: '2026-04-15', atlas: null, on: true})
+    await settle()
+    expect(typeof calls.opts.atlasUrl).toBe('function')
+    ice.apply({}, {day: '2026-04-15', atlas: 1.75e12, on: true})
+    ice.apply({}, {day: '2026-04-15', atlas: 1.7501e12, on: true})
+    expect(calls.atlas).toEqual([1.75e12, 1.7501e12])
+    expect(calls.shown).toEqual([])
+    // The host's clock stops: its day again.
+    ice.apply({}, {day: '2026-05-23', atlas: null, on: true})
+    expect(calls.shown).toEqual(['2026-05-23'])
   })
 
   it('keeps a failure out of the frame', async () => {

@@ -2,7 +2,10 @@
 
 *Proposed 2026-11-22; the epic is #380.  Phase 1, the day's sea ice far
 off, is built (#381; [Planet.md, sea ice](../js/scene/Planet.md#sea-ice),
-[CESIUM.md, sea ice](../CESIUM.md#sea-ice)); the rest is proposed.  ETOPO's
+[CESIUM.md, sea ice](../CESIUM.md#sea-ice)), and phase 2's atlas, which Earth
+breathing draws ([Planet.md, the atlas](../js/scene/Planet.md#the-atlas));
+the ground albedo and the clouds' unmixing taking the ice, and the rest, are
+proposed.  ETOPO's
 and PIOMAS's hosts were allowed the same day.*
 
 Earth breathing (PR #379) turns the Blue Marble's months through the year,

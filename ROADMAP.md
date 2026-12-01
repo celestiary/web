@@ -412,9 +412,9 @@ Roadmap and issues groomed (2026-10-08): [#86](https://github.com/celestiary/web
    ([#100](https://github.com/celestiary/web/issues/100)).
 
    6.1. **Earth's cryosphere** ([#380](https://github.com/celestiary/web/issues/380); [design/Cryosphere.md](design/Cryosphere.md)):
-   the day's sea ice on both globes is in (phase 1, [#381](https://github.com/celestiary/web/issues/381); Done recently).
-   Next, phase 2: a bundled weekly atlas, so Earth breathing shows the ice breathe (the day's map holds while the
-   clock steps), the ground's albedo and the clouds' unmixing taking the ice.  Then a thickness model, floes as
+   the day's sea ice on both globes (phase 1, [#381](https://github.com/celestiary/web/issues/381)) and the bundled atlas
+   Earth breathing draws (phase 2, [#396](https://github.com/celestiary/web/issues/396); Done recently) are in.  Next:
+   the ground's albedo and the clouds' unmixing taking the ice, then a thickness model, floes as
    meshes up close, illustrative icebergs, and the ice sheets' thickness from ETOPO 2022 (its host allowed
    2026-11-22).  In celestiary's scene, not a NetGL guest and not Cesium; no Cesium patch needed.
 
@@ -533,7 +533,7 @@ surface.
 |---|---|---|---|
 | [#112](https://github.com/celestiary/web/issues/112) Ephemerides and orientation | [#87](https://github.com/celestiary/web/issues/87) (done), [#6](https://github.com/celestiary/web/issues/6) (done), [#133](https://github.com/celestiary/web/issues/133) (done), [#96](https://github.com/celestiary/web/issues/96) (done), [#97](https://github.com/celestiary/web/issues/97), [#132](https://github.com/celestiary/web/issues/132) (done), [#138](https://github.com/celestiary/web/issues/138), [#139](https://github.com/celestiary/web/issues/139), [#140](https://github.com/celestiary/web/issues/140) | nothing | DESIGN.md [orbital mechanics](DESIGN.md#orbital-mechanics), [coordinates](DESIGN.md#coordinate-system--scale) |
 | [#113](https://github.com/celestiary/web/issues/113) Surfaces for every body | [#9](https://github.com/celestiary/web/issues/9), [#10](https://github.com/celestiary/web/issues/10), [#43](https://github.com/celestiary/web/issues/43), [#170](https://github.com/celestiary/web/issues/170) (done), [#211](https://github.com/celestiary/web/issues/211) (the Moon's cast shadows) | data policy for bundled DEMs | [Planet.md](js/scene/Planet.md), [CESIUM.md, ground](CESIUM.md#camera-and-light-coupling) |
-| [#380](https://github.com/celestiary/web/issues/380) Earth's cryosphere | [#381](https://github.com/celestiary/web/issues/381) (done: the day's sea ice), then the atlas, thickness, floes, icebergs, the ice sheets (phases 2-6) | GIBS; ETOPO 2022 and PIOMAS for phases 3 and 6 | [design/Cryosphere.md](design/Cryosphere.md), [Planet.md, sea ice](js/scene/Planet.md#sea-ice) |
+| [#380](https://github.com/celestiary/web/issues/380) Earth's cryosphere | [#381](https://github.com/celestiary/web/issues/381) (done: the day's sea ice), [#396](https://github.com/celestiary/web/issues/396) (done: the atlas), then thickness, floes, icebergs, the ice sheets (phases 3-6) | GIBS; ETOPO 2022 and PIOMAS for phases 3 and 6 | [design/Cryosphere.md](design/Cryosphere.md), [Planet.md, sea ice](js/scene/Planet.md#sea-ice) |
 
 The orbit gap is closed: the Moon has its own theory and orbital frame
 ([#130](https://github.com/celestiary/web/pull/130)), and Pluto and the other moons follow published mean elements

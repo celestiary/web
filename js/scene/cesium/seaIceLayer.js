@@ -71,11 +71,13 @@ export function syncSeaIceLayer(body, map, on, rgb) {
  *   picture over the whole globe, and the picture's `blob:` URL
  */
 async function buildLayer(Cesium, map, rgb) {
+  // The day's map, or the atlas's frame while the clock steps (map.picture).
+  const {data, width, height} = map.picture(rgb)
   const canvas = document.createElement('canvas')
-  canvas.width = map.width
-  canvas.height = map.height
+  canvas.width = width
+  canvas.height = height
   const ctx = canvas.getContext('2d')
-  ctx.putImageData(new ImageData(map.rgba(rgb), map.width, map.height), 0, 0)
+  ctx.putImageData(new ImageData(data, width, height), 0, 0)
   const blob = await new Promise((resolve, reject) => {
     canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('no PNG from the canvas'))), 'image/png')
   })

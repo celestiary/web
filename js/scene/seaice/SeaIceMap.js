@@ -7,6 +7,8 @@ import {
   RepeatWrapping,
   UnsignedByteType,
 } from 'three'
+import SeaIceAtlas from './SeaIceAtlas.js'
+import {ATLAS_HEIGHT, ATLAS_WIDTH} from './atlas.js'
 import {decodeIndexedPng} from './png.js'
 import {MAP_HEIGHT, MAP_WIDTH, MIN_ICE_PIXELS, buildMap, daysToTry, recordOf, seaIceSource, tilesOf} from './seaIceSource.js'
 
@@ -27,6 +29,13 @@ export {syncSeaIceLayer} from '../cesium/seaIceLayer.js'
  * an imagery layer made from the same bytes (cesium/seaIceLayer.js), which
  * follows `version`.  The Cesium guest page has a map of its own, which
  * fetches the day the host's shows (`show`; cesium-guest/seaIce.js).
+ *
+ * While the clock steps by days (Earth breathing) or a date is outside the
+ * record, the bundled atlas's frames stand in (SeaIceAtlas.js; Planet.md,
+ * "The atlas"): a picture of their own at half the map's resolution
+ * (`atlasTexture`), which `current` names while it's shown.  When the clock
+ * stops, the day's map loads as ever, and the atlas's frame stays until it's
+ * in, so the ice never blinks off.
  */
 export default class SeaIceMap {
   /**
@@ -38,8 +47,12 @@ export default class SeaIceMap {
    * @param {boolean} [opts.enabled] Whether to load at all; by default only
    *   in a browser (the bun tests must not reach the network)
    * @param {number} [opts.fadeInMs]
+   * @param {function(string): string} [opts.atlasUrl] A path under the data's
+   *   base to its URL (dataUrl), for the atlas; without it, no atlas
+   * @param {object} [opts.atlas] A SeaIceAtlas, in place of one made from atlasUrl; for tests
    */
-  constructor({shown = () => true, fetchTile = fetchIndices, enabled, fadeInMs = SEA_ICE_FADE_IN_MS} = {}) {
+  constructor({shown = () => true, fetchTile = fetchIndices, enabled, fadeInMs = SEA_ICE_FADE_IN_MS,
+    atlasUrl = null, atlas = null} = {}) {
     this.width = MAP_WIDTH
     this.height = MAP_HEIGHT
     this.concentration = new Uint8Array(MAP_WIDTH * MAP_HEIGHT)
@@ -51,6 +64,15 @@ export default class SeaIceMap {
     this.texture.generateMipmaps = true
     this.texture.unpackAlignment = 1
     this.texture.name = 'sea ice concentration'
+    // The atlas's frame, when it's shown in the day's place.
+    this.atlas = atlas ?? (atlasUrl ? new SeaIceAtlas({url: atlasUrl}) : null)
+    this.atlasBytes = new Uint8Array(ATLAS_WIDTH * ATLAS_HEIGHT)
+    this.atlasTexture = new DataTexture(this.atlasBytes, ATLAS_WIDTH, ATLAS_HEIGHT, RedFormat, UnsignedByteType)
+    Object.assign(this.atlasTexture, {wrapS: RepeatWrapping, wrapT: ClampToEdgeWrapping, magFilter: LinearFilter,
+      minFilter: LinearMipmapLinearFilter, generateMipmaps: true, unpackAlignment: 1, name: 'sea ice atlas'})
+    // The texture the ice is drawn from: the day's map or the atlas's frame.
+    this.current = this.texture
+    this._atlasKey = null
     // What's shown, for the app and tests: {wanted, building, date, record,
     // standin, tried, icePixels, ready}.
     this.status = {date: null, ready: false}
@@ -75,9 +97,15 @@ export default class SeaIceMap {
    * @param {number} simMs The simulation time
    * @param {number} [nowMs] The real time
    * @param {number} [perfNow] performance.now()
+   * @param {boolean} [stepping] Whether the clock steps by days (Earth
+   *   breathing): then the atlas's frame for the time, not the day's map
    */
-  update(simMs, nowMs = Date.now(), perfNow = performance.now()) {
+  update(simMs, nowMs = Date.now(), perfNow = performance.now(), stepping = false) {
     if (!this.enabled) {
+      return
+    }
+    if (stepping && this.atlas) {
+      this.showAtlas(simMs)
       return
     }
     const source = seaIceSource(simMs, nowMs)
@@ -116,6 +144,43 @@ export default class SeaIceMap {
     this.load({date, wanted: date, standin: null}, generation).catch((err) => {
       console.warn(`[sea ice] couldn't build the sea ice map for ${date}`, err)
     })
+  }
+
+
+  /**
+   * Show the atlas's frame for a time, blended from the two either side,
+   * once their files are in (until then what was shown stays).  The texture
+   * and `version` move on only when the frame does by a sixteenth of the
+   * time between its two, so a paused clock uploads nothing.  A day's load
+   * in flight is dropped, and the date's day loads afresh once the clock
+   * stops (update).
+   *
+   * @param {number} simMs
+   * @returns {boolean} Whether the atlas's frame is shown
+   */
+  showAtlas(simMs) {
+    if (!this.atlas || !Number.isFinite(simMs)) {
+      return false
+    }
+    if (this._loadingKey !== null) {
+      this._generation++
+      this._loadingKey = null
+      this._wantedKey = null
+    }
+    const br = this.atlas.frameInto(simMs, this.atlasBytes)
+    if (!br) {
+      return this.current === this.atlasTexture
+    }
+    const key = `${br.a.file}/${br.a.i}|${br.b.file}/${br.b.i}|${Math.round(br.w * 16)}`
+    if (key !== this._atlasKey) {
+      this._atlasKey = key
+      this.atlasTexture.needsUpdate = true
+      this.version++
+    }
+    this.current = this.atlasTexture
+    this.status = {...this.status, atlas: {ms: simMs, a: br.a.date, b: br.b.date, w: br.w, median: br.median},
+      ready: true}
+    return true
   }
 
 
@@ -161,8 +226,10 @@ export default class SeaIceMap {
     this.concentration.set(best.built.map)
     this.texture.needsUpdate = true
     this.version++
+    this.current = this.texture
+    this._atlasKey = null
     Object.assign(status, {date: best.date, record: recordOf(best.date),
-      icePixels: best.built.icePixels, ready: true})
+      icePixels: best.built.icePixels, ready: true, atlas: null})
     return true
   }
 
@@ -197,6 +264,20 @@ export default class SeaIceMap {
 
 
   /**
+   * What's shown as an RGBA picture for Cesium's imagery layer: the day's map
+   * (1280 × 640) or the atlas's frame (640 × 320), as `current` is.
+   *
+   * @param {Array<number>} rgb The ice's colour, sRGB bytes
+   * @returns {{data: Uint8ClampedArray, width: number, height: number}}
+   */
+  picture(rgb) {
+    const atlas = this.current === this.atlasTexture
+    const bytes = atlas ? this.atlasBytes : this.concentration
+    return {data: rgbaOf(bytes, rgb), width: atlas ? ATLAS_WIDTH : this.width, height: atlas ? ATLAS_HEIGHT : this.height}
+  }
+
+
+  /**
    * The map as an RGBA picture for Cesium's imagery layer: the ice's colour
    * everywhere, its concentration in alpha.
    *
@@ -204,15 +285,25 @@ export default class SeaIceMap {
    * @returns {Uint8ClampedArray} MAP_WIDTH × MAP_HEIGHT × 4, row 0 north
    */
   rgba(rgb) {
-    const out = new Uint8ClampedArray(this.concentration.length * 4)
-    for (let i = 0; i < this.concentration.length; i++) {
-      out[4 * i] = rgb[0]
-      out[(4 * i) + 1] = rgb[1]
-      out[(4 * i) + 2] = rgb[2]
-      out[(4 * i) + 3] = this.concentration[i]
-    }
-    return out
+    return rgbaOf(this.concentration, rgb)
   }
+}
+
+
+/**
+ * @param {Uint8Array} bytes Concentration × 255
+ * @param {Array<number>} rgb
+ * @returns {Uint8ClampedArray} The colour everywhere, the concentration in alpha
+ */
+function rgbaOf(bytes, rgb) {
+  const out = new Uint8ClampedArray(bytes.length * 4)
+  for (let i = 0; i < bytes.length; i++) {
+    out[4 * i] = rgb[0]
+    out[(4 * i) + 1] = rgb[1]
+    out[(4 * i) + 2] = rgb[2]
+    out[(4 * i) + 3] = bytes[i]
+  }
+  return out
 }
 
 
