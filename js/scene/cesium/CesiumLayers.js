@@ -7,6 +7,7 @@ import {
   DepthStencilFormat,
   DepthTexture,
   DoubleSide,
+  ExternalTexture,
   Frustum,
   KeepStencilOp,
   LessEqualDepth,
@@ -455,6 +456,18 @@ export default class CesiumLayers {
     this.decode.material.depthWrite = this._terrainDepth(name)
     // A guest page's late frame: the scale of the view it was drawn for.
     u.uDistanceScale.value = this._frameDistanceScale(this.bodies[name])
+    // Cesium's own depth, exact, where a guest page names its texture
+    // (GuestPages.depthOf; design/NewYorkPeer.md): its log depth,
+    // 2^(z · log2(far − near + 1)) − 1 + near, is the distance along the view
+    // axis (uDepth: on, near, log2(far − near + 1)), over the ray's cosine the
+    // distance along it.  Else the alpha's 8-bit distance (distance.js).
+    const exact = this.bodies[name]?.remote ? this.guests?.depthOf(this.bodies[name]) : null
+    u.uDepth.value.set(exact ? 1 : 0, exact?.near ?? 0, exact?.logRange ?? 0)
+    if (exact) {
+      this._cesiumDepth ??= new ExternalTexture()
+      this._cesiumDepth.sourceTexture = exact.texture
+      u.tDepth.value = this._cesiumDepth
+    }
     // A tileset's shader writes its light log-encoded (sunlitShader), a
     // globe sRGB-encoded (globe.imagerySrgb).
     u.uEncoding.value = frameEncoding(CESIUM_BODIES[name], this.bodies[name])
@@ -1983,6 +1996,8 @@ function newDecodeMaterial() {
       uHdr: {value: 1},
       uGain: {value: DISPLAY_GAIN},
       uDistanceScale: {value: 1},
+      tDepth: {value: null},
+      uDepth: {value: new Vector3()},
       uEncoding: {value: 2},
       uProjection: {value: new Matrix4()},
       uProjectionInverse: {value: new Matrix4()},
@@ -2010,6 +2025,8 @@ function newDecodeMaterial() {
       uniform float uKeepFloor;
       ${GROUND_LIGHT_GLSL}
       uniform float uDistanceScale;
+      uniform sampler2D tDepth;
+      uniform vec3 uDepth;
       uniform float uEncoding;
       uniform mat4 uProjection;
       uniform mat4 uProjectionInverse;
@@ -2051,7 +2068,8 @@ function newDecodeMaterial() {
         // which the pass hazes as one.  Not the ground sphere's depth where
         // the ray meets it (the first cut): from a few metres up that is a
         // few hundred metres off, and far mountains came out dark and near.
-        float d = decodeDistance(c.a, uDistanceScale);
+        float d = uDepth.x > 0.5 ? (exp2(texture2D(tDepth, vUv).r * uDepth.z) - 1.0 + uDepth.y) / max(-dir.z, 1e-6) :
+          decodeDistance(c.a, uDistanceScale);
         vec4 clip = uProjection * vec4(dir * max(d, 1.0), 1.0);
         gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
         gl_FragColor = vec4(rgb, 1.0);

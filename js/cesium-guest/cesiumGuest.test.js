@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'bun:test'
 import {MAX_CREDITS, creditsOf, sanitizeCredits} from './credits.js'
+import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, DEFAULT_GUEST_PAGE, dataBase, guestOptions, guestPage} from './origins.js'
 import {guestSeaIce} from './seaIce.js'
 import {SEA_ICE_RGB} from '../scene/seaice/seaIceShader.js'
@@ -192,5 +193,26 @@ describe('Earth\'s sea ice on the guest page', () => {
       console.warn = warn
     }
     expect(warnings).toHaveLength(1)
+  })
+})
+
+
+describe('the depth texture the guest names (depth.js; design/NewYorkPeer.md)', () => {
+  const core = {idOf: (t) => ({globe: 3, scene: 4})[t] ?? null}
+  const manager = (texture) => ({getDepthStencilTexture: () => ({_texture: texture})})
+  const scene = (globeDepth) => ({
+    _environmentState: {useGlobeDepthFramebuffer: globeDepth},
+    _view: {globeDepth: {colorFramebufferManager: manager('globe')}, sceneFramebuffer: {_colorFramebuffer: manager('scene')}},
+  })
+
+  it('is the globe depth\'s when the scene draws into it, else the scene framebuffer\'s', () => {
+    expect(depthTextureId(scene(true), core)).toBe(3)
+    expect(depthTextureId(scene(false), core)).toBe(4)
+  })
+
+  it('is null with no scene, no texture, or one the recorder doesn\'t know', () => {
+    expect(depthTextureId(null, core)).toBe(null)
+    expect(depthTextureId({_environmentState: {}, _view: {}}, core)).toBe(null)
+    expect(depthTextureId(scene(true), {idOf: () => undefined})).toBe(null)
   })
 })
