@@ -669,7 +669,8 @@ light and times the material's colour (texture_gain) as the map's texels
 are; the roughness goes to the land's and the metalness to 0, so there's
 no glint off the pack.  Until the chunk is in the shader samples a 1 × 1
 stand-in, no ice.  **Cesium's globe** draws an imagery layer of the same
-map (CESIUM.md, "Sea ice").
+map (CESIUM.md, "Sea ice"); the Cesium guest page (`?cesium=iframe`), of a
+map of its own, of the day this page's map shows, which the view carries.
 
 **Measured** headless (SwiftShader, 480 × 360, no ion, clouds off), 2026-04-15
 15:00 UTC from 2.6 Earth radii over 62° N 60° W: Hudson Bay, Baffin Bay,

@@ -330,7 +330,14 @@ tried and dropped.
   the layer (`c.ui.layers.fadeOf = () => 1` or `0`) and render each with the
   ice on and off; Cesium's layer is `c.ui.layers.bodies.earth.seaIce`.  Pick
   a date the ice is sunlit (April for the Arctic, September and October for
-  the Antarctic): at the equinoxes the poles are on the terminator.
+  the Antarctic): at the equinoxes the poles are on the terminator.  On the
+  Cesium guest page (`?cesium=iframe`) it's in the guest's frame (found by
+  its URL's start): `window.cesiumGuest.seaIce.status()` (its map: day,
+  ready, fade) and `cesiumGuest.body.seaIce.layer.alpha`; GIBS needs
+  `page.route` there too, and a `page.route` on the host's page covers it.
+  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
+  its 8 s are up, so read it within them, or toggle `W` off and on to start
+  them again.
 - **Earth's months headless** (Planet.md, [the months blended by
   day](js/scene/Planet.md#the-months-blended-by-day)): celestiary's
   surface's `material.userData.monthMaps` (the `planet surface` mesh under

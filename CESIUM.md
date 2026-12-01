@@ -997,8 +997,23 @@ the ice is spread two pixels onto the shore, and SSMIS's coarse coast
 picture is in, then the old one removed, so there's no frame without ice;
 its alpha is the map's fade, 0 with the sea ice off.  It rides in the sea
 ice's chunk and is called from `_setCesiumView` through the node
-(`userData.syncCesium`).  Not yet on the Cesium guest page
-(`?cesium=iframe`), which would need the map sent across.
+(`userData.syncCesium`).
+
+**On the Cesium guest page** (`?cesium=iframe`; design/CesiumGuest.md) the
+same layer is drawn from a map of the guest's own.  Each of Earth's views
+carries `seaIce: {day, on}` (`CesiumLayers._seaIceView`): the day this page's
+map shows and the `W` setting.  The guest page imports the sea ice's chunk
+the first time a view asks for ice, fetches that day's tiles from GIBS itself
+(`SeaIceMap.show`), and syncs the layer as this page does
+(`cesium-guest/seaIce.js`).  The day, not the map: 41 KB of tiles from GIBS
+once a day, against 820 KB of map across the wire.  This page's map has
+already found the day whole, so the guest's is the same picture, and it
+holds its day while the date runs or steps because this page's does.  The
+guest's map fades in from its own first frame drawn, a second or so after
+this page's.  GIBS's credit is this page's: its map is of the same day and
+shown by the same switch (Planet.newSeaIceNode).  A guest page before
+`GUEST_VERSION` 6 ignores the field and draws no ice; a host before it sends
+none, and the guest draws none.
 
 ### Tiles and lighting (ion 3D tiles)
 
