@@ -1,4 +1,4 @@
-import {DetailWorkers} from './detailImagery.js'
+import {DetailWorkers, NO_DETAIL, detailProvider} from './detailImagery.js'
 
 
 // A worker that answers each tile with its key's bytes, on demand.
@@ -61,5 +61,46 @@ describe('DetailWorkers', () => {
     made[0].onerror()
     await expect(p).rejects.toThrow('worker failed')
     expect(pool.failed).toBe(true)
+  })
+})
+
+
+describe('a tile ion has none of (detailProvider; #314)', () => {
+  // Bing past its coverage answers an empty tile, which its own policy discards.
+  const EMPTY = {empty: true}
+  const setup = () => {
+    class WebMercatorTilingScheme {
+      getNumberOfXTilesAtLevel(level) {
+        return 2 ** level
+      }
+      tileXYToRectangle(x, y, level) {
+        const w = 2 * Math.PI / (2 ** level)
+        return {west: -Math.PI + (x * w), east: -Math.PI + ((x + 1) * w), south: 0, north: 0.01}
+      }
+    }
+    const Cesium = {WebMercatorTilingScheme}
+    const inner = {
+      tilingScheme: new WebMercatorTilingScheme(),
+      tileWidth: 256, tileHeight: 256, maximumLevel: 21, minimumLevel: 0,
+      tileDiscardPolicy: {isReady: () => true, shouldDiscardImage: (image) => image === EMPTY},
+      requestImage: (x, y, level) => Promise.resolve(level >= 20 ? EMPTY : {bitmap: level}),
+    }
+    const provider = detailProvider(Cesium, inner, {
+      month: 1, fetchBaseTile: () => Promise.resolve({base: true}), grid: {tilesX: 8, tilesY: 4, tileSize: 256},
+    })
+    return {provider}
+  }
+
+  it('is discarded, so Cesium draws the parent\'s detail, not the month\'s colour alone', async () => {
+    const {provider} = setup()
+    const image = await provider.requestImage(100, 50, 20)
+    expect(image).toBe(NO_DETAIL)
+    expect(provider.tileDiscardPolicy.isReady()).toBe(true)
+    expect(provider.tileDiscardPolicy.shouldDiscardImage(image)).toBe(true)
+  })
+
+  it('discards nothing else', () => {
+    const {provider} = setup()
+    expect(provider.tileDiscardPolicy.shouldDiscardImage({width: 256})).toBe(false)
   })
 })

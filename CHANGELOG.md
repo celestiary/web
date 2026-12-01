@@ -39,6 +39,19 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### Detail on the ground right under you
+
+Low over remote ground, like the outback, the land just below the camera used to turn flat orange, showing only the
+month's colour with no texture, until you rose higher. It now keeps the finest detail the imagery has there, softer up
+close but never flat.
+
+- Date: 2026-12-01
+- PR: [#403](https://github.com/celestiary/web/pull/403)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+- Kind: fix
+
 ### The sea ice breathes with the seasons
 
 Open *Earth breathing* and the Arctic's ice now grows through the winter and shrinks back each summer as the year runs,
