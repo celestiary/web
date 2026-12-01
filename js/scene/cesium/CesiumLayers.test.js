@@ -529,6 +529,33 @@ describe('a body on a guest page (?cesium=iframe)', () => {
     expect(L.bodies.moon).toEqual({status: 'loading'})
   })
 
+  it('sends Earth\'s sea ice: the day this page\'s map shows, and the \'W\' setting', () => {
+    const {L, body, posted} = setup()
+    let shown = true
+    L.ui.sceneManager = {seaIceShown: () => shown}
+    const map = {status: {date: null, ready: false}}
+    const earth = {name: 'earth', seaIce: {userData: {map: null}}}
+    const post = () => {
+      body.waiting = null
+      L._postGuestViews([{name: 'earth', node: earth}])
+      return posted.at(-1).view.seaIce
+    }
+    // Before the map's code is in, and before its first day.
+    expect(post()).toEqual({day: null, on: true})
+    earth.seaIce.userData.map = map
+    expect(post()).toEqual({day: null, on: true})
+    map.status = {date: '2026-04-14', ready: true}
+    expect(post()).toEqual({day: '2026-04-14', on: true})
+    shown = false
+    expect(post()).toEqual({day: '2026-04-14', on: false})
+    // A body without sea ice (a descriptor with none), and another body.
+    expect(L.guests._seaIceView({name: 'earth'})).toBe(null)
+    body.waiting = null
+    L.bodies.mars = {...body, receiver: {post: (msg) => posted.push(msg)}}
+    L._postGuestViews([{name: 'mars', node: {name: 'mars', seaIce: earth.seaIce}}])
+    expect('seaIce' in posted.at(-1).view).toBe(false)
+  })
+
   it('sends nothing to a guest not yet ready, nor to a body on this page', () => {
     const {L, body, posted, earth} = setup()
     body.status = 'loading'

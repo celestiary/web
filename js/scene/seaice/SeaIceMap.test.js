@@ -99,6 +99,46 @@ describe('SeaIceMap.update', () => {
 })
 
 
+describe('SeaIceMap.show (the Cesium guest page\'s: the host\'s day)', () => {
+  it('loads the day given at once, once, and ignores what isn\'t a day in a record', () => {
+    const loads = []
+    const map = new SeaIceMap({enabled: true, fetchTile: () => Promise.resolve(iceTile())})
+    map.load = (source) => {
+      loads.push(source)
+      return Promise.resolve(true)
+    }
+    map.show('2026-03-09')
+    map.show('2026-03-09')
+    expect(loads).toEqual([{date: '2026-03-09', wanted: '2026-03-09', standin: null}])
+    for (const bad of [null, undefined, 42, '', '1970-01-01', '2026-03-09/../x', '../2026-03-09']) {
+      map.show(bad)
+    }
+    expect(loads).toHaveLength(1)
+    // A new day from the host: loaded, as SSMIS's before MUR25's record.
+    map.show('1995-04-15')
+    expect(loads.map((s) => s.date)).toEqual(['2026-03-09', '1995-04-15'])
+    // Disabled (bun's default): nothing.
+    const off = new SeaIceMap()
+    off.load = () => {
+      throw new Error('loaded')
+    }
+    off.show('2026-03-09')
+  })
+
+  it('builds that day\'s map from its tiles', async () => {
+    const gibs = fakeGibs(() => iceTile())
+    const map = new SeaIceMap({fetchTile: gibs.fetchTile, enabled: true})
+    map.show('2026-03-09')
+    for (let i = 0; i < 200 && !map.status.ready; i++) {
+      await new Promise((r) => setTimeout(r, 5))
+    }
+    expect(gibs.urls.every((u) => u.includes('/2026-03-09/'))).toBe(true)
+    expect(map.status).toMatchObject({date: '2026-03-09', ready: true})
+    expect(map.version).toBe(1)
+  })
+})
+
+
 describe('the fade and the picture', () => {
   it('fades in from the first frame drawn once the scene is shown; whole if before', async () => {
     const map = new SeaIceMap({fetchTile: () => Promise.resolve(iceTile()), enabled: true, fadeInMs: 1000})

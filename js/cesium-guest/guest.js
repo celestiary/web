@@ -7,6 +7,7 @@ import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
+import {guestSeaIce} from './seaIce.js'
 
 
 // The Cesium guest page (public/cesium-guest.html; design/CesiumGuest.md):
@@ -40,6 +41,10 @@ import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
 // (CesiumLayers._updateNewYork); its state goes back in the status.
 // `nycGuest`, `nycShadows` and `nycLean` are the host's options
 // (newYork.js newYorkOptions); `cesium:newYork {on: false}` frees it.
+//
+// Earth's sea ice: a view's `seaIce` is the day the host's map shows and
+// whether it's shown, and this page fetches that day from GIBS and draws it
+// as the host's own Cesium does (seaIce.js).
 //
 // The host's origin comes from location.ancestorOrigins, else the referrer,
 // else `host`, and must be on the allow-list (origins.js); nothing is sent
@@ -140,6 +145,9 @@ async function start() {
   }
   body.widget.scene.postRender.addEventListener(endFrame)
 
+  // Earth's sea ice, on the host's day (seaIce.js).
+  const seaIce = guestSeaIce()
+
   // New York, in this page's Cesium (Earth's): {status, city}, or null.
   const nycOptions = newYorkOptions(location.search)
   let nyc = null
@@ -221,6 +229,7 @@ async function start() {
     postMs = 0
     viewId = msg.viewId
     applyView(body, msg.view)
+    seaIce.apply(body, msg.view.seaIce)
     updateNewYork(msg.nyc === true, msg.view)
     try {
       body.widget.resize()
@@ -290,6 +299,6 @@ async function start() {
   // NetGL's handshake, which the host's receiver waits on and where the
   // wire is agreed; in place, so the door's anchor is nominal.
   core.announce({position: [0, 0, 0], normal: [0, 0, -1], up: [0, 1, 0], halfWidth: 1, halfHeight: 1})
-  window.cesiumGuest = {name, origin, guest, body}
+  window.cesiumGuest = {name, origin, guest, body, seaIce}
 }
 
