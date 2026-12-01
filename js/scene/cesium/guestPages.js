@@ -28,6 +28,9 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
+    // ?cesiumShow=loaded: a body's layer comes on once every tile is in, as
+    // before, not once nothing in view is a hole (tilesDrawable).
+    this.showWhenLoaded = params.get('cesiumShow') === 'loaded'
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -594,6 +597,10 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
+      // When its layer may come on: once nothing in view is a hole
+      // (tilesDrawable), or with ?cesiumShow=loaded once every tile is in,
+      // as before; a guest before it sends no drawable, and waits for all.
+      body.drawable = body.tilesLoaded || (msg.drawable === true && !this.showWhenLoaded)
       // The depth texture its scene drew, by the recorder's id (depthOf).
       body.depthTexture = Number.isFinite(msg.depthTexture) ? msg.depthTexture : null
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null

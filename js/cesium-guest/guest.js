@@ -2,7 +2,9 @@ import {latLngAltToBodyFixed} from '../coords.js'
 import {setDataBaseUrl} from '../dataUrl.js'
 import {hostOrigin} from '../layer/origins.js'
 import {CESIUM_BODIES, ionToken} from '../scene/cesium/bodies.js'
-import {applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesReady} from '../scene/cesium/cesiumBody.js'
+import {
+  applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesDrawable, tilesReady,
+} from '../scene/cesium/cesiumBody.js'
 import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
@@ -267,6 +269,8 @@ async function start() {
       type: 'cesium:status',
       viewId,
       tilesLoaded: tilesReady(body),
+      // Showable before every tile is in (tilesDrawable).
+      drawable: tilesDrawable(body),
       groundHeight: body.groundHeight ?? null,
       guest: GUEST_VERSION,
       night: Boolean(body.night),

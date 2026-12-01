@@ -313,6 +313,35 @@ export function tilesReady(body) {
 
 
 /**
+ * Whether Cesium's globe can be shown, before every tile is in (#314;
+ * CESIUM.md, "When the layer comes on"): nothing in view is a hole (the
+ * high-priority queue, tiles with no renderable ancestor, is empty: each
+ * tile drawn has terrain and some imagery) and most of what's drawn is
+ * already at its level (the tiles refining it, the medium queue, under
+ * SHOW_REFINING_SHARE of those drawn).  The rest sharpens in place.  Low
+ * over the ground with ion's terrain and detail, tilesLoaded waited ~50 s
+ * for the last tiles out to the horizon.  A body without a globe (the
+ * Moon's, Mars's tileset): tilesReady.
+ *
+ * @param {object} body A ready entry of CesiumLayers.bodies
+ * @returns {boolean}
+ */
+export function tilesDrawable(body) {
+  const surface = body.widget?.scene?.globe?._surface
+  if (!surface || tilesReady(body)) {
+    return tilesReady(body)
+  }
+  const drawn = surface._tilesToRender?.length ?? 0
+  return body.frames > 0 && drawn > 0 && surface._tileLoadQueueHigh.length === 0 &&
+    surface._tileLoadQueueMedium.length <= SHOW_REFINING_SHARE * drawn
+}
+
+
+/** The share of the tiles drawn that may still be refining when the globe is shown (tilesDrawable). */
+export const SHOW_REFINING_SHARE = 0.25
+
+
+/**
  * Height over the ellipsoid of the loaded terrain (Earth's globe) or
  * surface tiles (the Moon's and Mars's tilesets) at a place.
  *

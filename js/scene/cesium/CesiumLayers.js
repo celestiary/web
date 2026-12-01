@@ -273,7 +273,7 @@ export default class CesiumLayers {
       // Swap celestiary's surface for Cesium's only once Cesium has tiles
       // to draw; until then the body is empty, or only its atmosphere.
       // Then crossfade (fadeOf).
-      if (!body.shown && (body.remote ? body.frames > 0 && body.tilesLoaded : tilesReady(body))) {
+      if (!body.shown && (body.remote ? body.frames > 0 && body.drawable : tilesReady(body))) {
         body.shown = true
         body.fadeStart = this._now
       }
