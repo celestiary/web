@@ -28,9 +28,6 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
-    // ?cesiumGuestVisible=1: the guest pages' iframes visible behind the
-    // canvas, not hidden (load; #312).
-    this.visible = params.get('cesiumGuestVisible') === '1'
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -200,12 +197,10 @@ export default class GuestPages {
     const iframe = document.createElement('iframe')
     // Laid out at the frame's size, but not seen: the guest's Cesium sizes
     // its canvas from its page (display: none would give it none).  Hidden
-    // by default; ?cesiumGuestVisible=1 leaves it visible behind the
-    // canvas, to compare (#312: a browser may treat a hidden cross-site
-    // frame's process as in the background, and run it slower).
+    // costs nothing: visible behind the canvas, the M2's guest frames took
+    // as long (design/CesiumGuest.md, the split).
     Object.assign(iframe.style, {
-      position: 'fixed', left: '0', top: '0', border: '0', visibility: this.visible ? 'visible' : 'hidden',
-      pointerEvents: 'none', zIndex: '-1',
+      position: 'fixed', left: '0', top: '0', border: '0', visibility: 'hidden', pointerEvents: 'none', zIndex: '-1',
       width: `${L.ui.width}px`, height: `${L.ui.height}px`,
     })
     iframe.src = page.href

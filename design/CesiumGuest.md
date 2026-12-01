@@ -438,15 +438,24 @@ portal-netgl 0.6.6, the overlap; the same view, 2026-10-27):
   of `backMs` the guest's frame, already posted, waited for this page to
   finish its own frame's work and go idle (`ThreeUi._heldAt`): a message
   can't be handled mid-task, so before that it isn't the way back's cost.
-  `?cesiumGuestVisible=1` leaves the guest's iframe visible behind the
-  canvas rather than `visibility: hidden`: a browser may treat a cross-site
-  frame that is all hidden as in the background, and on an M2 run its
-  process on the efficiency cores, which would explain a guest frame twice
-  the page's.  Headless (SwiftShader, 5,700 km over Australia, the globe
-  turning): the guest's 5 ms was 3.5 Cesium and 0.5 to 0.7 posting;
-  `hostBusyMs` 0; visible or hidden alike (headless doesn't background
-  frames).  SwiftShader's one GPU process makes both ways 60 ms there, so
-  only the M2 says where its 9.9 and 3.3 ms go.
+  Headless (SwiftShader, 5,700 km over Australia, the globe turning): the
+  guest's 5 ms was 3.5 Cesium and 0.5 to 0.7 posting, `hostBusyMs` 0;
+  SwiftShader's one GPU process makes both ways 60 ms there.  On the M2
+  (the same view, the globe turned back and forth, `?perf=1`, 2026-12-01):
+
+  | | fps | wait | guest (Cesium + post) | back | main thread CPU |
+  |---|---|---|---|---|---|
+  | page | 58.8 | none | none | none | 9.9 (Cesium's replay 3.0) |
+  | iframe | 57.8 | 4.3 | 3.0 (1.8 + 0.7) | 0.8 | 10.2 (replay 0.5) |
+  | iframe, its iframe visible | 56.3 | 5.2 | 3.4 (2.0 + 0.9) | 1.1 | 11.9 |
+  | iframe, `cesiumWait=0` | 60.0 | 0 | 4.3 (2.6 + 1.0) | 3.9 | 9.2 |
+
+  All four at the display's 60, and alike to the eye.  The iframe takes
+  2.5 ms of Cesium's work off this page's thread; the trip, 5.3 ms, fits in
+  the frame.  A visible iframe was no faster (a hidden cross-site frame's
+  process isn't run slower), so the switch that tried it was dropped.
+  #312's 9.9 ms and #313's 3.3 were the Grand Canyon's, low over terrain
+  with tiles streaming; this view doesn't show them.
 
 The baseline and the split, on the M2 (the same view, 2026-10-27, `?perf=1`;
 production is the same page on 0.6.6, #310's preview the cross-site guest):
