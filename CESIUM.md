@@ -1325,6 +1325,10 @@ chain is the same inside the guest page, and its batch then crosses to
 celestiary's process: the view carries the switch, the guest page loads and
 frees the city by the view's range, and its state comes back in the status.
 
+Proposed: the city as a guest page of its own, beside Cesium, depth-tested
+by Cesium's exact depth sampled in celestiary's context, and the hook
+retired ([design/NewYorkPeer.md](design/NewYorkPeer.md), #392).
+
 **The hook.**  Cesium draws the city through `scene.externalRenderers`
 (our patch, [Patching Cesium](#patching-cesium)): a renderer's `render(p)`
 is called once per depth frustum its bounding volume overlaps, after the
