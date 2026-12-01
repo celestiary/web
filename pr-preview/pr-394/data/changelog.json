@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "id": "2026-12-01-the-homepage-s-earth-card-opens-on-the-day-side",
+      "date": "2026-12-01",
+      "headline": "The homepage's Earth card opens on the day side",
+      "text": "At night over the Americas, the Earth card used to open on a nearly black globe with a thin lit crescent. Now, when the Pacific and South America are in the dark, it opens over the side of Earth where it's daytime, at the same height and angle, under the latest day's clouds.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 394,
+          "url": "https://github.com/celestiary/web/pull/394"
+        }
+      ],
+      "epic": {
+        "number": 279,
+        "title": "The interface: a design system, progressive reveal, phones and AR",
+        "url": "https://github.com/celestiary/web/issues/279"
+      },
+      "permalink": null,
+      "image": null
+    },
+    {
       "id": "2026-12-01-smoother-low-over-earth-cesium-now-draws-on-a",
       "date": "2026-12-01",
       "headline": "Smoother low over Earth: Cesium now draws on a page of its own",
