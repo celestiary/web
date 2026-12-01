@@ -429,6 +429,23 @@ portal-netgl 0.6.6, the overlap; the same view, 2026-10-27):
   shorter than that can read a little under 0.  On SwiftShader, cross-site:
   a trip of 10.8 ms was 3.3 in, 7.6 the guest's frame, and −0.15 back (the
   batch, posted at the frame's end, is in by the time its frame-end is).
+- **Split further (#312, #313; 2026-12-01).**  `cesiumMs` is the guest's
+  frame from the view in to the day frame's `postRender`: Cesium's render,
+  with the calls' recording (each call is encoded as Cesium makes it).
+  `postMs` is the time in the frame-ends, the batch's `postMessage`, whose
+  structured clone is synchronous in the sender.  `hostBusyMs` is the part
+  of `backMs` the guest's frame, already posted, waited for this page to
+  finish its own frame's work and go idle (`ThreeUi._heldAt`): a message
+  can't be handled mid-task, so before that it isn't the way back's cost.
+  `?cesiumGuestVisible=1` leaves the guest's iframe visible behind the
+  canvas rather than `visibility: hidden`: a browser may treat a cross-site
+  frame that is all hidden as in the background, and on an M2 run its
+  process on the efficiency cores, which would explain a guest frame twice
+  the page's.  Headless (SwiftShader, 5,700 km over Australia, the globe
+  turning): the guest's 5 ms was 3.5 Cesium and 0.5 to 0.7 posting;
+  `hostBusyMs` 0; visible or hidden alike (headless doesn't background
+  frames).  SwiftShader's one GPU process makes both ways 60 ms there, so
+  only the M2 says where its 9.9 and 3.3 ms go.
 
 The baseline and the split, on the M2 (the same view, 2026-10-27, `?perf=1`;
 production is the same page on 0.6.6, #310's preview the cross-site guest):
@@ -633,7 +650,12 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   kilometres a frame, that left the shell's edge uncovered, white.  A
   headless dive from 3.4 Mm with every frame at 30 ms: 5 of 16 late frames
   refused; at 100, none of 3.  `?cesiumWait` sets both (RFC 0003 §4.6; Q7
-  asks to measure 0 against it).
+  asks to measure 0 against it).  `?cesiumWait=0` never waits (#314): each
+  frame is drawn with the guest's last frame in, corrected to the camera,
+  and the next view goes when that one is in, so the two pages run at
+  their own rates (it read as the default before 2026-12-01).  The edges a
+  corrected frame leaves uncovered are the open problem it leaves (RFC 0003
+  §4.5).
 - **The day frame is kept while a view has night lights.**  A view's two
   parts are two frame-ends, which can land in two drains when the wait runs
   out between them, and a re-run of the second re-runs the lights alone:

@@ -113,10 +113,20 @@ async function start() {
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.
   let endedAt = null
+  // The frame's time split (#312): from the view in to the day frame's
+  // postRender (Cesium's render, the calls' recording with it), and the time
+  // in the frame-ends (the batch's post: its structured clone).
+  let frameT0 = null
+  let cesiumMs = null
+  let postMs = 0
   // The part being rendered: null for the day frame, 'emission' for the
   // night lights' frame.
   let part = null
   const endFrame = () => {
+    const e0 = performance.now()
+    if (cesiumMs === null && frameT0 !== null) {
+      cesiumMs = e0 - frameT0
+    }
     const end = {...netgl.cesiumFrameEnd(body.widget.scene)}
     if (Number.isFinite(viewId)) {
       end.viewId = viewId
@@ -126,6 +136,7 @@ async function start() {
     }
     core.endFrame(end)
     endedAt = performance.now()
+    postMs += endedAt - e0
   }
   body.widget.scene.postRender.addEventListener(endFrame)
 
@@ -205,6 +216,9 @@ async function start() {
     const t0 = performance.now()
     const receivedAt = performance.timeOrigin + t0
     endedAt = null
+    frameT0 = t0
+    cesiumMs = null
+    postMs = 0
     viewId = msg.viewId
     applyView(body, msg.view)
     updateNewYork(msg.nyc === true, msg.view)
@@ -248,7 +262,7 @@ async function start() {
       night: Boolean(body.night),
       newYork: newYorkStatus(nyc),
       newYorkStep: nyc ? (nyc.status === 'ready' ? `stage, ${nyc.city?.stage?.chunks ?? 0} chunks left` : nyc.step) : null,
-      timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0},
+      timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0, cesiumMs, postMs},
     }
     const now = JSON.stringify(creditsOf(creditContainer))
     if (now !== credits) {

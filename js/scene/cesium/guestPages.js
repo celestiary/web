@@ -19,6 +19,18 @@ export default class GuestPages {
   constructor(layers, version = 0) {
     this.layers = layers
     this.version = version
+    const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
+    // ?cesiumWait=ms sets both waits (CesiumLayers.guestWaitMs); 0 never
+    // waits: each frame is drawn with the guest's last frame in, corrected
+    // to the camera, and the next view goes when that one is in (#314).
+    const wait = guestWait(params.get('cesiumWait'))
+    if (wait !== null) {
+      layers.guestWaitMs = wait
+      layers.guestWaitUncorrectedMs = wait
+    }
+    // ?cesiumGuestVisible=1: the guest pages' iframes visible behind the
+    // canvas, not hidden (load; #312).
+    this.visible = params.get('cesiumGuestVisible') === '1'
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -187,9 +199,13 @@ export default class GuestPages {
     const page = L._guestPageUrl(name)
     const iframe = document.createElement('iframe')
     // Laid out at the frame's size, but not seen: the guest's Cesium sizes
-    // its canvas from its page (display: none would give it none).
+    // its canvas from its page (display: none would give it none).  Hidden
+    // by default; ?cesiumGuestVisible=1 leaves it visible behind the
+    // canvas, to compare (#312: a browser may treat a hidden cross-site
+    // frame's process as in the background, and run it slower).
     Object.assign(iframe.style, {
-      position: 'fixed', left: '0', top: '0', border: '0', visibility: 'hidden', pointerEvents: 'none', zIndex: '-1',
+      position: 'fixed', left: '0', top: '0', border: '0', visibility: this.visible ? 'visible' : 'hidden',
+      pointerEvents: 'none', zIndex: '-1',
       width: `${L.ui.width}px`, height: `${L.ui.height}px`,
     })
     iframe.src = page.href
@@ -332,7 +348,11 @@ export default class GuestPages {
       body.steps.trips++
       body.steps.tripMs += landed - body.postedAt
       // Split when the frame's status (its timing) follows it in.
-      body.trip = {viewId: body.waiting, postedAt: body.postedAt, landed}
+      // When this page went idle waiting for it (ThreeUi._heldAt), if the
+      // frame was held: before that, a frame already in waits for this
+      // page's own work, not for the way back (#313).
+      const ui = this.layers.ui
+      body.trip = {viewId: body.waiting, postedAt: body.postedAt, landed, heldAt: ui._frameHeld ? ui._heldAt : null}
       body.waiting = null
       this.layers.ui.resumeFrame?.()
     }
@@ -515,8 +535,16 @@ export default class GuestPages {
     body.trip = null
     const origin = performance.timeOrigin
     const toGuestMs = t.receivedAt - (origin + trip.postedAt)
-    const backMs = (origin + trip.landed) - (t.receivedAt + t.renderMs)
-    body.trips.push({tripMs: trip.landed - trip.postedAt, toGuestMs, guestMs: t.renderMs, backMs})
+    const guestDone = t.receivedAt + t.renderMs
+    const backMs = (origin + trip.landed) - guestDone
+    // The way back split (#313): the time the frame, posted, waited for this
+    // page to finish its own frame's work (its scene) and go idle, and the
+    // rest (the clone across, the receiver's dispatch and decode).
+    const hostBusyMs = !Number.isFinite(trip.heldAt) ? null : Math.max(0, Math.min(backMs, (origin + trip.heldAt) - guestDone))
+    body.trips.push({tripMs: trip.landed - trip.postedAt, toGuestMs, guestMs: t.renderMs, backMs, hostBusyMs,
+      // The guest's frame split (#312): Cesium's render with its recording,
+      // and the frame-ends' posts.
+      cesiumMs: Number.isFinite(t.cesiumMs) ? t.cesiumMs : null, postMs: Number.isFinite(t.postMs) ? t.postMs : null})
     if (body.trips.length > GUEST_STATS_N) {
       body.trips.shift()
     }
@@ -562,6 +590,12 @@ export default class GuestPages {
       toGuestMs: stat(b.trips.map((x) => x.toGuestMs)),
       guestMs: stat(b.trips.map((x) => x.guestMs)),
       backMs: stat(b.trips.map((x) => x.backMs)),
+      // The guest's frame split (#312) and the way back's (#313), where
+      // measured: Cesium's render and recording, the batch's post; the
+      // time a frame that was in waited for this page's own work.
+      cesiumMs: stat(b.trips.map((x) => x.cesiumMs).filter((x) => x !== null && x !== undefined)),
+      postMs: stat(b.trips.map((x) => x.postMs).filter((x) => x !== null && x !== undefined)),
+      hostBusyMs: stat(b.trips.map((x) => x.hostBusyMs).filter((x) => x !== null && x !== undefined)),
       waitMs: stat(this._waits),
       // Frames composed for a camera other than their view's (_correction),
       // and the replay's corrected draws.
@@ -637,6 +671,20 @@ export default class GuestPages {
     renderer.setClearColor(this.layers._clearColor, clearAlpha)
     renderer.setRenderTarget(cesiumRT)
   }
+}
+
+
+/**
+ * @param {?string} param ?cesiumWait's value
+ * @returns {?number} The wait it asks for, ms, 0 included; null when none
+ *   or not a number of ms (the defaults then)
+ */
+export function guestWait(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const ms = Number(param)
+  return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
 

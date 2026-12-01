@@ -4,8 +4,10 @@ import * as netgl from '@pablo-mayrgundter/portal-netgl/core'
 import {ASTRO_UNIT_METER, DISPLAY_GAIN} from '../../shared.js'
 import {exposureAt, METER_EVERY_FRAMES, nightLightRadiance} from '../exposure.js'
 import {MeterCadence} from '../meterReadback.js'
-import CesiumLayers, {BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady} from './CesiumLayers.js'
-import GuestPages from './guestPages.js'
+import CesiumLayers, {
+  BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
+} from './CesiumLayers.js'
+import GuestPages, {guestWait} from './guestPages.js'
 import {sunlitShader} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -965,6 +967,18 @@ describe('a guest page\'s ground height at a landing place', () => {
 })
 
 
+describe('?cesiumWait', () => {
+  it('takes 0 as never waiting, and nothing else that isn\'t ms', () => {
+    expect(guestWait('0')).toBe(0)
+    expect(guestWait('45')).toBe(45)
+    expect(guestWait(null)).toBe(null)
+    expect(guestWait('')).toBe(null)
+    expect(guestWait('soon')).toBe(null)
+    expect(guestWait('-5')).toBe(null)
+  })
+})
+
+
 describe('a guest page\'s round trips, split', () => {
   it('into the view\'s way in, the guest\'s frame and the way back, on the shared clock', () => {
     const L = withGuests(new CesiumLayers({}))
@@ -987,6 +1001,34 @@ describe('a guest page\'s round trips, split', () => {
     expect(stats).toMatchObject({name: 'earth', origin: 'https://guest.example', frames: 3, inStep: 0.75, n: 1})
     expect(stats.guestMs).toEqual({mean: 7, p95: 7})
     expect(stats.waitMs).toEqual({mean: 7, p95: 9})
+  })
+
+  it('splits the guest\'s frame into Cesium\'s render and its post, and the way back by this page\'s own work', () => {
+    // #312, #313.  Posted at 1000, held (this page idle) from 1006, in at
+    // 1012: the guest got it at 1002 and took 7 ms (5 Cesium, 1.5 posting),
+    // so its frame was posted at 1009, waited 0 ms for this page (idle since
+    // 1006), and took 3 ms to come in.
+    const L = withGuests(new CesiumLayers({}))
+    const origin = performance.timeOrigin
+    const body = {remote: true, steps: {drawn: 1, inStep: 1}, frames: 1, trips: [],
+      trip: {viewId: 7, postedAt: 1000, landed: 1012, heldAt: 1006}}
+    L.bodies.earth = body
+    L.guests._splitTrip(body, {viewId: 7, timing: {receivedAt: origin + 1002, renderMs: 7, cesiumMs: 5, postMs: 1.5}})
+    expect(body.trips[0]).toMatchObject({cesiumMs: 5, postMs: 1.5})
+    expect(body.trips[0].hostBusyMs).toBeCloseTo(0, 6)
+    // A frame done before this page went idle (held from 1011): it waited
+    // 2 of its 3 ms back for this page's own work.
+    body.trip = {viewId: 8, postedAt: 1000, landed: 1012, heldAt: 1011}
+    L.guests._splitTrip(body, {viewId: 8, timing: {receivedAt: origin + 1002, renderMs: 7, cesiumMs: 5, postMs: 1.5}})
+    expect(body.trips[1].hostBusyMs).toBeCloseTo(2, 6)
+    // Not held (drawn after the wait ran out), or an older guest page: none.
+    body.trip = {viewId: 9, postedAt: 1000, landed: 1012, heldAt: null}
+    L.guests._splitTrip(body, {viewId: 9, timing: {receivedAt: origin + 1002, renderMs: 7}})
+    expect(body.trips[2]).toMatchObject({hostBusyMs: null, cesiumMs: null, postMs: null})
+    const [stats] = L.guestStats()
+    expect(stats.cesiumMs).toEqual({mean: 5, p95: 5})
+    expect(stats.postMs).toEqual({mean: 1.5, p95: 1.5})
+    expect(stats.hostBusyMs.p95).toBeCloseTo(2, 6)
   })
 
   it('takes a status only for the frame it follows', () => {
