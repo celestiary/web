@@ -48,6 +48,9 @@ jobs:
         if: env.HAS_KEY == 'true'
         with:
           cesium-ion-token: ${{ secrets.CESIUM_ION_TOKEN }}
+          # Bldrs Share's own, for its hosts' tiles=ion (guestTiles). Only the
+          # guest page reads it.
+          cesium-ion-token-bldrs: ${{ secrets.CESIUM_ION_TOKEN_BLDRS }}
           # The guest takes celestiary's data from its host (?data=), and
           # needs no large data of its own.
           lfs: 'false'

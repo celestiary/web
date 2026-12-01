@@ -1,12 +1,13 @@
 import {latLngAltToBodyFixed} from '../coords.js'
 import {setDataBaseUrl} from '../dataUrl.js'
 import {hostOrigin} from '../layer/origins.js'
-import {CESIUM_BODIES, ionToken} from '../scene/cesium/bodies.js'
+import {CESIUM_BODIES, bldrsIonToken, ionToken} from '../scene/cesium/bodies.js'
 import {applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesReady} from '../scene/cesium/cesiumBody.js'
 import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
+import {addWorldImagery, bldrsHostOrigin, guestTiles, osmBaseLayer} from './tiles.js'
 import {guestSeaIce} from './seaIce.js'
 
 
@@ -58,8 +59,9 @@ import {guestSeaIce} from './seaIce.js'
 
 const params = new URLSearchParams(location.search)
 const name = params.get('body') ?? 'earth'
+// celestiary's hosts, else Bldrs Share's (tiles.js).
 const origin = hostOrigin({search: location.search, referrer: document.referrer, ancestors: location.ancestorOrigins},
-    CESIUM_GUEST_HOSTS)
+    CESIUM_GUEST_HOSTS) ?? bldrsHostOrigin({referrer: document.referrer, ancestors: location.ancestorOrigins})
 if (!origin || window.parent === window || !Object.hasOwn(CESIUM_BODIES, name)) {
   document.body.textContent = 'celestiary\'s Cesium guest: embed this page in celestiary (design/CesiumGuest.md).'
 } else {
@@ -95,6 +97,10 @@ async function start() {
   document.body.appendChild(creditContainer)
 
   const month = Number(params.get('month'))
+  // What it draws and whose ion it spends, by its host (tiles.js
+  // guestTiles): Bldrs Share's hosts get OpenStreetMap's imagery, and ion on
+  // Bldrs' own token only when they ask.
+  const tiles = guestTiles(origin, location.search, {celestiary: ionToken(), bldrs: bldrsIonToken()})
   let viewId = null
   let failed = false
   let credits = ''
@@ -110,9 +116,11 @@ async function start() {
     contextOptions: guest.contextOptions,
     creditContainer,
     month: month >= 1 && month <= 12 ? month : new Date().getUTCMonth() + 1,
-    token: ionToken(),
+    token: tiles.token,
+    baseLayer: tiles.imagery === 'osm' ? osmBaseLayer(Cesium) : undefined,
     onError: fail,
   })
+  body.addIonImagery = addWorldImagery
   body.container = container
   const {core} = guest
   // The frame-end carries the view the frame was drawn for, and posts the

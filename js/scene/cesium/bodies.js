@@ -1,4 +1,4 @@
-/* global __CESIUM_ION_TOKEN__ */
+/* global __CESIUM_ION_TOKEN__, __CESIUM_ION_TOKEN_BLDRS__ */
 /**
  * Bodies the Cesium layer can render, and how.  See CESIUM.md.
  *
@@ -161,6 +161,19 @@ export const CESIUM_BODIES = {
  */
 export function ionToken() {
   return typeof __CESIUM_ION_TOKEN__ === 'string' ? __CESIUM_ION_TOKEN__ : ''
+}
+
+
+/**
+ * Bldrs' Cesium ion token, for the guest page when Bldrs Share hosts it
+ * (cesium-guest/tiles.js guestTiles), from the build-time
+ * CESIUM_ION_TOKEN_BLDRS env var.  Empty when unset; celestiary's own pages
+ * never use it.
+ *
+ * @returns {string}
+ */
+export function bldrsIonToken() {
+  return typeof __CESIUM_ION_TOKEN_BLDRS__ === 'string' ? __CESIUM_ION_TOKEN_BLDRS__ : ''
 }
 
 

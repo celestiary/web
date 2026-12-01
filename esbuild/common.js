@@ -44,6 +44,10 @@ const config = {
     // Cesium ion access token for the Cesium layers (CESIUM.md).  Empty =
     // no ion data; Earth falls back to Cesium's bundled offline imagery.
     __CESIUM_ION_TOKEN__: JSON.stringify(process.env.CESIUM_ION_TOKEN ?? ''),
+    // Bldrs' ion token, for the Cesium guest page when Bldrs Share hosts it
+    // with `tiles=ion` (js/cesium-guest/tiles.js guestTiles).  Only the
+    // guest page reads it.  Empty = Share's hosts get no ion.
+    __CESIUM_ION_TOKEN_BLDRS__: JSON.stringify(process.env.CESIUM_ION_TOKEN_BLDRS ?? ''),
     // Where large data (textures, stars.dat, public/large/) is fetched from
     // (js/dataUrl.js).  Empty = the page's own origin and path.  PR previews
     // set the production site's URL rather than copy the data.

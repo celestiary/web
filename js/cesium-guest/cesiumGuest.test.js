@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'bun:test'
 import {MAX_CREDITS, creditsOf, sanitizeCredits} from './credits.js'
 import {CESIUM_GUEST_HOSTS, DEFAULT_GUEST_PAGE, dataBase, guestOptions, guestPage} from './origins.js'
+import {BLDRS_ORIGINS, bldrsHostOrigin, guestTiles} from './tiles.js'
 import {guestSeaIce} from './seaIce.js'
 import {SEA_ICE_RGB} from '../scene/seaice/seaIceShader.js'
 import {hostOrigin} from '../layer/origins.js'
@@ -48,6 +49,23 @@ describe('the guest\'s host and data', () => {
     expect(hostOrigin({ancestors: ['https://celestiary.org']}, CESIUM_GUEST_HOSTS)).toBe('https://celestiary.org')
     expect(hostOrigin({ancestors: ['https://pablo-mayrgundter.github.io']}, CESIUM_GUEST_HOSTS)).toBe(null)
     expect(hostOrigin({search: '?host=http://127.0.0.1:5490'}, CESIUM_GUEST_HOSTS)).toBe('http://127.0.0.1:5490')
+  })
+
+  it('takes Bldrs Share and its deploy previews as hosts, and no look-alike', () => {
+    for (const host of ['https://bldrs.ai', 'https://www.bldrs.ai',
+      'https://deploy-preview-2415--bldrs-share-prod.netlify.app', 'https://deploy-preview-7--bldrs-share.netlify.app']) {
+      expect(bldrsHostOrigin({ancestors: [host]})).toBe(host)
+      expect(bldrsHostOrigin({referrer: `${host}/share/v/p/index.ifc`})).toBe(host)
+      // Not on celestiary's own list: Share's hosts are tiles.js's.
+      expect(hostOrigin({ancestors: [host]}, CESIUM_GUEST_HOSTS)).toBe(null)
+    }
+    for (const host of ['https://bldrs.ai.evil.example', 'http://bldrs.ai',
+      'https://deploy-preview-1--bldrs-share-prod.netlify.app.evil.example',
+      'https://deploy-preview-x--bldrs-share-prod.netlify.app', 'https://evil-deploy-preview-1--bldrs-share.netlify.app',
+      'https://celestiary.org', 'null']) {
+      expect(bldrsHostOrigin({ancestors: [host]})).toBe(null)
+    }
+    expect(bldrsHostOrigin({referrer: 'not a url'})).toBe(null)
   })
 
   it('fetches data only from an allowed host', () => {
@@ -192,5 +210,35 @@ describe('Earth\'s sea ice on the guest page', () => {
       console.warn = warn
     }
     expect(warnings).toHaveLength(1)
+  })
+})
+
+
+describe('what the guest draws, and whose ion it spends (guestTiles)', () => {
+  const tokens = {celestiary: 'celestiary-token', bldrs: 'bldrs-token'}
+
+  it('keeps celestiary\'s imagery and token for its own hosts', () => {
+    expect(guestTiles('https://celestiary.org', '?body=earth', tokens)).toEqual({imagery: 'default', token: 'celestiary-token'})
+    expect(guestTiles('http://localhost:5400', '', tokens)).toEqual({imagery: 'default', token: 'celestiary-token'})
+  })
+
+  it('draws OpenStreetMap with no ion on tiles=open, for any host', () => {
+    expect(guestTiles('https://celestiary.org', '?tiles=open', tokens)).toEqual({imagery: 'osm', token: ''})
+  })
+
+  it('gives Bldrs Share OpenStreetMap, and ion only on its own token when it asks', () => {
+    for (const host of BLDRS_ORIGINS) {
+      expect(guestTiles(host, '', tokens)).toEqual({imagery: 'osm', token: ''})
+      expect(guestTiles(host, '?tiles=open', tokens)).toEqual({imagery: 'osm', token: ''})
+      expect(guestTiles(host, '?tiles=ion', tokens)).toEqual({imagery: 'osm', token: 'bldrs-token'})
+    }
+    const preview = 'https://deploy-preview-2415--bldrs-share-prod.netlify.app'
+    expect(guestTiles(preview, '?tiles=ion', tokens).token).toBe('bldrs-token')
+  })
+
+  it('never hands celestiary\'s token to a Bldrs host', () => {
+    for (const search of ['', '?tiles=ion', '?tiles=open', '?tiles=default']) {
+      expect(guestTiles('https://bldrs.ai', search, tokens).token).not.toBe('celestiary-token')
+    }
   })
 })
