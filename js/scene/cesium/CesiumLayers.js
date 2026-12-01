@@ -140,13 +140,12 @@ export default class CesiumLayers {
     const search = typeof location === 'undefined' ? '' : location.search
     this.guestPage = guestOptions(search)
     // How long a frame waits for a guest's frame of its view before it's
-    // drawn with the last one in (?cesiumWait=ms; awaitingGuests).
-    // Short when a late frame can be corrected to the camera, as long as
-    // before the correction when it can't (GuestPages.postViews); a
-    // ?cesiumWait sets both.
-    const wait = Number(new URLSearchParams(search).get('cesiumWait'))
-    this.guestWaitMs = wait || GUEST_WAIT_MS
-    this.guestWaitUncorrectedMs = wait || GUEST_WAIT_UNCORRECTED_MS
+    // drawn with the last one in (awaitingGuests).  Short when a late frame
+    // can be corrected to the camera, as long as before the correction when
+    // it can't (GuestPages.postViews).
+    // ?cesiumWait sets both, when the guest pages load (GuestPages).
+    this.guestWaitMs = GUEST_WAIT_MS
+    this.guestWaitUncorrectedMs = GUEST_WAIT_UNCORRECTED_MS
     // A late frame from a guest page is composed for this frame's camera
     // (portal-netgl's host reprojection, named targets: GuestPages);
     // ?cesiumReproject=0 draws it as it was, to compare.

@@ -430,6 +430,32 @@ portal-netgl 0.6.6, the overlap; the same view, 2026-10-27):
   shorter than that can read a little under 0.  On SwiftShader, cross-site:
   a trip of 10.8 ms was 3.3 in, 7.6 the guest's frame, and −0.15 back (the
   batch, posted at the frame's end, is in by the time its frame-end is).
+- **Split further (#312, #313; 2026-12-01).**  `cesiumMs` is the guest's
+  frame from the view in to the day frame's `postRender`: Cesium's render,
+  with the calls' recording (each call is encoded as Cesium makes it).
+  `postMs` is the time in the frame-ends, the batch's `postMessage`, whose
+  structured clone is synchronous in the sender.  `hostBusyMs` is the part
+  of `backMs` the guest's frame, already posted, waited for this page to
+  finish its own frame's work and go idle (`ThreeUi._heldAt`): a message
+  can't be handled mid-task, so before that it isn't the way back's cost.
+  Headless (SwiftShader, 5,700 km over Australia, the globe turning): the
+  guest's 5 ms was 3.5 Cesium and 0.5 to 0.7 posting, `hostBusyMs` 0;
+  SwiftShader's one GPU process makes both ways 60 ms there.  On the M2
+  (the same view, the globe turned back and forth, `?perf=1`, 2026-12-01):
+
+  | | fps | wait | guest (Cesium + post) | back | main thread CPU |
+  |---|---|---|---|---|---|
+  | page | 58.8 | none | none | none | 9.9 (Cesium's replay 3.0) |
+  | iframe | 57.8 | 4.3 | 3.0 (1.8 + 0.7) | 0.8 | 10.2 (replay 0.5) |
+  | iframe, its iframe visible | 56.3 | 5.2 | 3.4 (2.0 + 0.9) | 1.1 | 11.9 |
+  | iframe, `cesiumWait=0` | 60.0 | 0 | 4.3 (2.6 + 1.0) | 3.9 | 9.2 |
+
+  All four at the display's 60, and alike to the eye.  The iframe takes
+  2.5 ms of Cesium's work off this page's thread; the trip, 5.3 ms, fits in
+  the frame.  A visible iframe was no faster (a hidden cross-site frame's
+  process isn't run slower), so the switch that tried it was dropped.
+  #312's 9.9 ms and #313's 3.3 were the Grand Canyon's, low over terrain
+  with tiles streaming; this view doesn't show them.
 
 The baseline and the split, on the M2 (the same view, 2026-10-27, `?perf=1`;
 production is the same page on 0.6.6, #310's preview the cross-site guest):
@@ -670,7 +696,12 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   kilometres a frame, that left the shell's edge uncovered, white.  A
   headless dive from 3.4 Mm with every frame at 30 ms: 5 of 16 late frames
   refused; at 100, none of 3.  `?cesiumWait` sets both (RFC 0003 §4.6; Q7
-  asks to measure 0 against it).
+  asks to measure 0 against it).  `?cesiumWait=0` never waits (#314): each
+  frame is drawn with the guest's last frame in, corrected to the camera,
+  and the next view goes when that one is in, so the two pages run at
+  their own rates (it read as the default before 2026-12-01).  The edges a
+  corrected frame leaves uncovered are the open problem it leaves (RFC 0003
+  §4.5).
 - **The day frame is kept while a view has night lights.**  A view's two
   parts are two frame-ends, which can land in two drains when the wait runs
   out between them, and a re-run of the second re-runs the lights alone:
