@@ -116,6 +116,42 @@ export default class GuestPages {
 
 
   /**
+   * Clear a target's colour to transparent in the middle of a replay (from
+   * beforeFrame, _onPart), leaving the GL state the replay set as it was:
+   * the draw framebuffer, the colour mask, the scissor, rasterizer discard
+   * and the clear colour.  Depth and stencil stay (the shell's stencil; each
+   * frame clears its own depth).
+   *
+   * @param {boolean} lights The lights' target, else Cesium's (the day frame's)
+   */
+  _clearColor(lights) {
+    const target = lights ? this.lightsTarget() : this.layers._cesiumTarget()
+    const {renderer} = this.layers.ui
+    const gl = renderer.getContext()
+    const framebuffer = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)
+    const mask = gl.getParameter(gl.COLOR_WRITEMASK)
+    const color = gl.getParameter(gl.COLOR_CLEAR_VALUE)
+    const scissor = gl.isEnabled(gl.SCISSOR_TEST)
+    const discard = gl.isEnabled(gl.RASTERIZER_DISCARD)
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, renderer.properties.get(target).__webglFramebuffer)
+    gl.colorMask(true, true, true, true)
+    gl.disable(gl.SCISSOR_TEST)
+    gl.disable(gl.RASTERIZER_DISCARD)
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    gl.clearColor(color[0], color[1], color[2], color[3])
+    if (discard) {
+      gl.enable(gl.RASTERIZER_DISCARD)
+    }
+    if (scissor) {
+      gl.enable(gl.SCISSOR_TEST)
+    }
+    gl.colorMask(mask[0], mask[1], mask[2], mask[3])
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, framebuffer)
+  }
+
+
+  /**
    * Add a body's night lights' part, drained with its day frame, into the
    * scene's render, as the page's own (CesiumLayers._drawNightLights).
    *
@@ -314,6 +350,15 @@ export default class GuestPages {
    */
   _onPart(body, end) {
     body.parts = true
+    // A second frame's part in one drain (a late frame and the next, landed
+    // together): its picture replaces the first's.  Its screen is cleared
+    // only of depth and blended over (_replayConfig), so without this the
+    // second lay over the first, the ground's light and its distances (the
+    // alpha) doubled: a frame of bright ground after each late one, with
+    // ?cesium=iframe only (the page's own Cesium drains one frame).
+    if (isLights(end) ? body.drainedLights : body.drainedDay) {
+      this._clearColor(isLights(end))
+    }
     // What it carries for the correction, for the checks.
     body.lastEnd = {view: Boolean(end.viewMatrix), screenTargets: end.screenTargets?.length ?? null}
     // The last day frame's view and projection, or none: what a late

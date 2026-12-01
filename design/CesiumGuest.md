@@ -667,6 +667,19 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   Not shown here: that it ends the flicker on a real GPU.
 - **The night lights' part** is `'emission'` (RFC 0002 §6.3's name) from
   `GUEST_VERSION` 3; the host takes `'lights'` too, from an older page.
+- **Two frames in one drain replace, not blend.**  A drain replays every
+  frame the guest sent since the last one, so a late frame and the next
+  often land together.  The screen's clears are depth only and its draws
+  are premultiplied-over (`_replayConfig`), so the second frame lay over
+  the first: the ground's light doubled, and its alpha, the distances, with
+  it.  Low over Australia with time running the ground came out 25%
+  brighter for one frame after each late one, about one frame in five on
+  SwiftShader (the user's flashes on an M2, `?cesium=iframe` only: the
+  page's own Cesium drains one frame).  `GuestPages._onPart` (the
+  receiver's `beforeFrame`) now clears a part's target of colour before a
+  second day or lights part in one drain, with the replay's GL state put
+  back (`_clearColor`).  Headless at that view, every frame's ground reads
+  152 and its sky 139, as the page's layer, where it ranged 135 to 179.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
