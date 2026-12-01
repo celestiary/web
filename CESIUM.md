@@ -48,7 +48,12 @@ falls back to if its Cesium layer can't load.
   sharpens in place.  It was every tile in view loaded (`tilesReady`,
   `globe.tilesLoaded`), which low over the ground with ion's terrain and
   detail took about 50 s on the M2, for the last tiles out to the horizon
-  (#314).  `?cesiumShow=loaded` waits for every tile, as before; so does a
+  (#314).  `?cesiumShow=noholes` comes on once nothing is a hole, the
+  finer tiles and the detail imagery all coming in after; the guest page
+  logs when each stage was first reached (`[cesium guest] earth noHoles`,
+  `drawable`, `tilesLoaded`, with the queues, requests and detail tiles
+  then), to find where the wait goes on a real machine.  `?cesiumShow=loaded`
+  waits for every tile, as before; so does a
   guest page that sends no `drawable`, and `?cesium=page` (its gate is in
   the first load).  Tiles can't be fetched ahead of that:
   Cesium requests them from its render loop, for the view it renders.

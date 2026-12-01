@@ -1366,6 +1366,9 @@ describe('when a body\'s layer comes on (tilesDrawable; #314)', () => {
   it('not with a hole, with most still refining, before a frame, or with nothing drawn', () => {
     expect(tilesDrawable(globe({high: 1}))).toBe(false)
     expect(tilesDrawable(globe({medium: 26}))).toBe(false)
+    // ?cesiumShow=noholes: only the holes count.
+    expect(tilesDrawable(globe({medium: 90}), Infinity)).toBe(true)
+    expect(tilesDrawable(globe({high: 1, medium: 90}), Infinity)).toBe(false)
     expect(tilesDrawable({...globe(), frames: 0})).toBe(false)
     expect(tilesDrawable(globe({drawn: 0}))).toBe(false)
   })
@@ -1382,9 +1385,13 @@ describe('when a body\'s layer comes on (tilesDrawable; #314)', () => {
     expect(body.drawable).toBe(true)
     L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, guest: 6})
     expect(body.drawable).toBe(false)
-    L.guests.showWhenLoaded = true
+    L.guests.show = 'loaded'
     L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, drawable: true, guest: 7})
     expect(body.drawable).toBe(false)
+    L.guests.show = 'noholes'
+    L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: false, drawable: false, noHoles: true, guest: 7})
+    expect(body.drawable).toBe(true)
+    L.guests.show = 'loaded'
     L.guests._onMessage('earth', body, {type: 'cesium:status', tilesLoaded: true, drawable: true, guest: 7})
     expect(body.drawable).toBe(true)
   })

@@ -28,9 +28,11 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
-    // ?cesiumShow=loaded: a body's layer comes on once every tile is in, as
-    // before, not once nothing in view is a hole (tilesDrawable).
-    this.showWhenLoaded = params.get('cesiumShow') === 'loaded'
+    // When a body's layer comes on (tilesDrawable): by default once nothing
+    // in view is a hole and most of what's drawn is at its level;
+    // ?cesiumShow=noholes once nothing is a hole, the detail and finer tiles
+    // coming in after; ?cesiumShow=loaded once every tile is in, as before.
+    this.show = params.get('cesiumShow')
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -597,10 +599,9 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
-      // When its layer may come on: once nothing in view is a hole
-      // (tilesDrawable), or with ?cesiumShow=loaded once every tile is in,
-      // as before; a guest before it sends no drawable, and waits for all.
-      body.drawable = body.tilesLoaded || (msg.drawable === true && !this.showWhenLoaded)
+      // When its layer may come on (this.show, tilesDrawable); a guest
+      // before it sends no drawable, and waits for every tile.
+      body.drawable = body.tilesLoaded || (this.show !== 'loaded' && msg[this.show === 'noholes' ? 'noHoles' : 'drawable'] === true)
       // The depth texture its scene drew, by the recorder's id (depthOf).
       body.depthTexture = Number.isFinite(msg.depthTexture) ? msg.depthTexture : null
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null

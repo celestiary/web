@@ -324,16 +324,19 @@ export function tilesReady(body) {
  * Moon's, Mars's tileset): tilesReady.
  *
  * @param {object} body A ready entry of CesiumLayers.bodies
+ * @param {number} [share] The share of the tiles drawn that may still be
+ *   loading; Infinity for none but holes (`?cesiumShow=noholes`: the detail
+ *   imagery and finer tiles all come in after)
  * @returns {boolean}
  */
-export function tilesDrawable(body) {
+export function tilesDrawable(body, share = SHOW_REFINING_SHARE) {
   const surface = body.widget?.scene?.globe?._surface
   if (!surface || tilesReady(body)) {
     return tilesReady(body)
   }
   const drawn = surface._tilesToRender?.length ?? 0
   return body.frames > 0 && drawn > 0 && surface._tileLoadQueueHigh.length === 0 &&
-    surface._tileLoadQueueMedium.length <= SHOW_REFINING_SHARE * drawn
+    surface._tileLoadQueueMedium.length <= share * drawn
 }
 
 

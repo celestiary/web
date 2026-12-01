@@ -117,6 +117,25 @@ async function start() {
     onError: fail,
   })
   body.container = container
+  // When its tiles first had no holes, were mostly at their level, and were
+  // all in, logged once each with what was still loading: where the wait
+  // goes on a real machine (#314; CESIUM.md, "When the layer comes on").
+  const milestones = {}
+  const noteLoad = (status) => {
+    for (const key of ['noHoles', 'drawable', 'tilesLoaded']) {
+      if (status[key] && !milestones[key]) {
+        milestones[key] = true
+        const surface = body.widget.scene.globe?._surface
+        const queues = surface ? [surface._tileLoadQueueHigh.length, surface._tileLoadQueueMedium.length,
+          surface._tileLoadQueueLow.length] : null
+        const workers = detailWorkersOf(body.widget.scene.imageryLayers)
+        console.info(`[cesium guest] ${name} ${key} ${(performance.now() / 1000).toFixed(1)} s into the guest page:`,
+            JSON.stringify({frames: body.frames, queues, drawn: surface?._tilesToRender?.length,
+              requests: body.Cesium.RequestScheduler.statistics.numberOfActiveRequestsEver,
+              detail: workers && {made: workers.made, waiting: workers.pending.size}}))
+      }
+    }
+  }
   const {core} = guest
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.
@@ -271,6 +290,7 @@ async function start() {
       tilesLoaded: tilesReady(body),
       // Showable before every tile is in (tilesDrawable).
       drawable: tilesDrawable(body),
+      noHoles: tilesDrawable(body, Infinity),
       groundHeight: body.groundHeight ?? null,
       guest: GUEST_VERSION,
       night: Boolean(body.night),
@@ -286,6 +306,7 @@ async function start() {
       credits = now
       status.credits = JSON.parse(now)
     }
+    noteLoad(status)
     core.transport.post(status)
   }
 
@@ -308,4 +329,19 @@ async function start() {
   // wire is agreed; in place, so the door's anchor is nominal.
   core.announce({position: [0, 0, 0], normal: [0, 0, -1], up: [0, 1, 0], halfWidth: 1, halfHeight: 1})
   window.cesiumGuest = {name, origin, guest, body, seaIce}
+}
+
+
+/**
+ * @param {object} layers Cesium's imagery layers
+ * @returns {?object} ion's detail workers (detailImagery.js), once made
+ */
+function detailWorkersOf(layers) {
+  for (let i = 0; i < (layers?.length ?? 0); i++) {
+    const workers = layers.get(i).imageryProvider?.workers
+    if (workers) {
+      return workers
+    }
+  }
+  return null
 }
