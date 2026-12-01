@@ -62,6 +62,7 @@ and most of it moves into the guest page.
 | Credits written into a DOM container | Credits sent as data (text, link, logo URL) and drawn by celestiary.  Never the guest's HTML. |
 | `Ellipsoid.default` switched per body | Gone: one iframe per body, each with its own realm. |
 | Imagery choices (ion or bundled, the month's Blue Marble, Bing below its altitude) | Guest-side, driven by the view (date, altitude). |
+| Earth's sea ice: the node's map put in as an imagery layer (`syncCesium`) | The view's `seaIce`, the day the host's map shows and the `W` setting; the guest fetches that day from GIBS itself (phase 4, below). |
 | New York, nested in Earth's widget (`newYorkGuest.js`, `netglLean.js`) | Moves into the guest page with Earth.  See the risks below. |
 | `?perf=1`'s `cesium.shadow.<body>` timer | The guest's own stats, reported as layer mode's `layer:stats` are. |
 
@@ -587,6 +588,42 @@ triangles, staged a chunk a frame.
   batches, 247,254 items.  While it loads and draws, a round trip is 77 ms
   on average (p95 333; the view's way in 38, the guest's frame 37, back 2),
   84% of frames in step.
+
+**Earth's sea ice** (built 2026-12-01; CESIUM.md, "Sea ice").  On the page
+it's an imagery layer made from the sea ice node's map.  The guest page
+draws the same layer from a map of its own:
+- Each of Earth's views carries `seaIce: {day, on}`
+  (`GuestPages._seaIceView`, in `postViews`): the day the host's map
+  shows and the `W` setting.  Null for a body without sea ice; the day is
+  null until the host's map has one.
+- The guest page imports the sea ice's chunk the first time a view asks
+  for ice (a day, and on), fetches that day's tiles from GIBS
+  (`SeaIceMap.show`), and syncs the layer before it renders, as the page
+  does (`cesium-guest/seaIce.js`, the page's `seaIceLayer.js`).
+- The day, not the map: 41 KB of tiles from GIBS once a day, against the
+  map's 820 KB across the wire.  The host's map has already found the day
+  whole, so the guest's is the same picture; while the date runs or steps
+  the host's map holds its day, so the guest's does too.  The guest's map
+  fades in from its own first frame drawn.
+- GIBS's credit is the host's own (`Planet.newSeaIceNode`): its map is of
+  the same day and follows the same switch.
+- `GUEST_VERSION` 6.  A guest page before it ignores the field and draws no
+  ice; a host before it sends none, and the guest loads nothing.
+- The guest page's build: the sea ice's chunk is 10 KB, and three.js, which
+  it shares with the page's own code, moves out of `guest.js` into a chunk
+  of its own (287.6 KB in two files where it was 286.6 KB in one).  The
+  app's first load doesn't grow (`_seaIceView` is in the guest pages' chunk).
+
+Checked headless (SwiftShader, 480×360, no ion, the clouds off, GIBS through
+Node; 2026-12-01): 2026-04-15 15:00 UTC from 2.6 Earth radii over 62° N
+60° W, the page's Cesium against the guest page's, each once its map and
+layer were in (both on 2026-04-15).  Over the 10,373 pixels the ice changes,
+no pixel differs by more than one level (mean 0.01), and none in the whole
+frame; the luma over the ice is the same on both (median 144.6, 90th and
+97th percentiles 195.7 and 205.6).  `W` off: the guest's layer at alpha 0,
+its frame the page's with the ice off within one level, and 85 levels darker
+over the ice on average than with it on; on again, the layer and GIBS's
+credit back.
 
 ## Phase 2: late frames, corrected
 

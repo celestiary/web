@@ -25,7 +25,8 @@ export {syncSeaIceLayer} from '../cesium/seaIceLayer.js'
  *
  * Read by celestiary's surface (seaIceShader.js) and by Cesium's globe, as
  * an imagery layer made from the same bytes (cesium/seaIceLayer.js), which
- * follows `version`.
+ * follows `version`.  The Cesium guest page has a map of its own, which
+ * fetches the day the host's shows (`show`; cesium-guest/seaIce.js).
  */
 export default class SeaIceMap {
   /**
@@ -92,6 +93,28 @@ export default class SeaIceMap {
     const generation = ++this._generation
     this.load(source, generation).catch((err) => {
       console.warn(`[sea ice] couldn't build the sea ice map for ${key}`, err)
+    })
+  }
+
+
+  /**
+   * Show a given day, at once: the Cesium guest page's map, which shows the
+   * day the host's map shows (its view's `seaIce`; cesium-guest/seaIce.js),
+   * not the day of a clock of its own.  The host's day is one it found whole,
+   * so it's the first tried.
+   *
+   * @param {string} date YYYY-MM-DD, in a record (recordOf); anything else is ignored
+   */
+  show(date) {
+    if (!this.enabled || typeof date !== 'string' || !DATE_RE.test(date) || !recordOf(date) ||
+      date === this._loadingKey) {
+      return
+    }
+    this._loadingKey = date
+    this._wantedKey = date
+    const generation = ++this._generation
+    this.load({date, wanted: date, standin: null}, generation).catch((err) => {
+      console.warn(`[sea ice] couldn't build the sea ice map for ${date}`, err)
     })
   }
 
@@ -196,6 +219,7 @@ export default class SeaIceMap {
 // A date is wanted for this long, ms, before its sea ice loads.
 const SETTLE_MS = 1000
 const TILE_CONCURRENCY = 4
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
 /** How long the first map takes to come in, ms (as the clouds'). */
 export const SEA_ICE_FADE_IN_MS = 1200
 const TILE_ATTEMPTS = 2
