@@ -5,6 +5,7 @@ import {CESIUM_BODIES, ionToken} from '../scene/cesium/bodies.js'
 import {applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesReady} from '../scene/cesium/cesiumBody.js'
 import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
+import {setTilePriority, tilePriorityOf} from '../scene/cesium/tilePriority.js'
 import {creditsOf} from './credits.js'
 import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
@@ -115,6 +116,8 @@ async function start() {
     onError: fail,
   })
   body.container = container
+  // The order its tiles load in: Cesium's, or the nearest first (?tilePriority=distance, from the host's URL).
+  setTilePriority(body.widget.scene.globe, tilePriorityOf(location.search))
   const {core} = guest
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.

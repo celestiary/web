@@ -196,6 +196,12 @@ export default class GuestPages {
       return
     }
     const page = L._guestPageUrl(name)
+    // The switches the guest's Cesium reads from its own URL, from the page's.
+    for (const [k, v] of new URLSearchParams(location.search)) {
+      if (GUEST_SWITCHES.includes(k)) {
+        page.searchParams.set(k, v)
+      }
+    }
     const iframe = document.createElement('iframe')
     // Laid out at the frame's size, but not seen: the guest's Cesium sizes
     // its canvas from its page (display: none would give it none).  Hidden
@@ -815,3 +821,8 @@ const MAX_CORRECTION = 1e4
 function isLights(end) {
   return end.part === 'emission' || end.part === 'lights'
 }
+
+
+// The page's switches its guest pages' Cesium reads from their own URL
+// (tilePriority.js, detailImagery.js, season.js), passed on to them.
+const GUEST_SWITCHES = ['tilePriority', 'detailWorker', 'detail']

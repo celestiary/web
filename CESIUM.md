@@ -1305,6 +1305,26 @@ problem (the cache trims only tiles unused this frame; these were all in
 use), and clamping the frustum handed to Cesium would have widened what it
 draws, not just what it selects.
 
+
+### Tile load order
+
+Low over the ground the near tiles can load last: in a view along the
+ground (377 m over Australia, to the horizon) the foreground stayed flat
+(the month's Blue Marble, no detail) for a minute or more, came in when the
+camera rose and went flat again on the way down, with Cesium on its guest
+page and on the page alike (the M2, 2026-12-01; #314).  Cesium ranks a
+tile's load by (1 − cos θ) × distance, θ its angle off the view's centre,
+lowest first (`GlobeSurfaceTileProvider.computeTileLoadPriority`): the
+near ground, 15–25° below the centre at a few hundred metres, ranks behind
+terrain tens of kilometres out along the centre line, and a view to the
+horizon has hundreds of such tiles.  Rising makes the foreground's tiles
+coarser and fewer, so they win; coming back down, their finer children go
+to the back of the queue.  `?tilePriority=distance` (`tilePriority.js`)
+loads the nearest first instead, on the guest page (the host passes the
+switch on, with `detail` and `detailWorker`: `GuestPages` `GUEST_SWITCHES`),
+for the A/B on a real machine before it becomes the default.  Not on
+`?cesium=page`: its code is in the first load, which has no room for it.
+
 ## New York
 
 [Slop New York](https://github.com/pablo-mayrgundter/slop-newyork), a
