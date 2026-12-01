@@ -412,8 +412,8 @@ async function panCheck(page, move) {
     // degree is ~100 km at Earth's surface, far past what a frame's lag
     // moves the camera (and what a float32 correction can carry).
     // Or a move straight down, to `dolly` × the camera's height (--dolly):
-    // a frame's distances (its alpha, distance.js) change with the eye,
-    // which a turn leaves where it is.
+    // a frame's distances (Cesium's depth) change with the eye, which a turn
+    // leaves where it is.
     const pos = ui.camera.position.clone()
     earth.getWorldPosition(at)
     const centre = ui.camera.parent.worldToLocal(at.clone())
@@ -495,21 +495,15 @@ async function panCheck(page, move) {
         hold = posB
       })
       const correctedFrames = (body.corrected ?? 0) - corrected0
-      // The same, its distances decoded as before #344: by the posted
-      // view's scale, not its own.
-      const frameDistanceScale = L._frameDistanceScale.bind(L)
-      L._frameDistanceScale = (b) => b?.distanceScale ?? 1
-      const oldDecode = await frames(2)
-      L._frameDistanceScale = frameDistanceScale
       L.guestReproject = false
       const uncorrected = await frames(2)
       L.guestReproject = true
       L.guests.postViews = postViews
       const c = distance(corrected, truth)
       const u = distance(uncorrected, truth)
-      return {deg, dolly, corrected: c, oldDecode: distance(oldDecode, truth), uncorrected: u, correctedFrames,
+      return {deg, dolly, corrected: c, uncorrected: u, correctedFrames,
         refused: body.refused ?? 0, lastEnd: body.lastEnd,
-        pngs: {truth: truth.png, corrected: corrected.png, oldDecode: oldDecode.png, uncorrected: uncorrected.png},
+        pngs: {truth: truth.png, corrected: corrected.png, uncorrected: uncorrected.png},
         correctedDraws: body.receiver.replay.reprojectStats.correctedDraws}
     } finally {
       ui._drawFrame = draw

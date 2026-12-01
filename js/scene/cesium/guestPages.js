@@ -44,9 +44,6 @@ export default class GuestPages {
     // postViews' calls: a frame's drain knows whether the view it drains
     // was posted in the same frame (_correction).
     this._tick = 0
-    // The last views posted, by id: each one's distance scale, so a late
-    // frame's distances decode as encoded (CesiumLayers._frameDistanceScale).
-    this._sent = new Map()
     // The last GUEST_STATS_N frames' waits for a guest's (noteWait).
     this._waits = []
     // requestGroundHeight's last request.
@@ -342,7 +339,6 @@ export default class GuestPages {
         body.iframe.style.height = `${height}px`
       }
       body.heightM = view.heightM
-      body.distanceScale = view.distanceScale
       body.size = view.size
       // Its night lights too, as a second part of the frame, where they can
       // show: when the guest has them (its status's `night`) and the
@@ -354,10 +350,6 @@ export default class GuestPages {
       body.waiting = viewId
       body.posted = viewId
       body.postedTick = this._tick
-      this._sent.set(viewId, {distanceScale: view.distanceScale})
-      if (this._sent.size > SENT_VIEWS_KEPT) {
-        this._sent.delete(this._sent.keys().next().value)
-      }
       body.postedAt = performance.now()
       // Short when a late frame can be corrected to the camera; else as
       // long as before the correction, or it's drawn where it was.
@@ -409,7 +401,8 @@ export default class GuestPages {
    * so a late frame's is already corrected to this frame's camera
    * (CESIUM.md, patching Cesium).  Null with no id (a guest page before
    * GUEST_VERSION 7), no projection (a frame of several frusta), or an id
-   * the replay doesn't know: the decode takes the alpha's distance then.
+   * the replay doesn't know: the ground sphere's depth serves then
+   * (CesiumLayers._terrainDepth).
    *
    * @param {object} body
    * @returns {?{texture: object, near: number, logRange: number}} The
@@ -538,8 +531,6 @@ export default class GuestPages {
       body.drainedLights = true
     } else {
       body.drainedDay = true
-      // The view the day frame was drawn for: its distances' scale.
-      body.drainedView = this._sent.get(end.viewId) ?? null
     }
   }
 
@@ -899,10 +890,6 @@ const GUEST_READY_MS = 45000
 const GUEST_STATS_N = 240
 // How long requestGroundHeight waits for a guest page's answer, ms.
 const GROUND_REPLY_MS = 1000
-
-
-// Views remembered for their eyes and scales (_sent): several round trips'.
-const SENT_VIEWS_KEPT = 64
 
 
 // The largest entry of a correction the shader is given (_correction).

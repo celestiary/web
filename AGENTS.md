@@ -253,8 +253,7 @@ tried and dropped.
   corrected to the camera: the guest held, its frame of one view composed
   at a view turned `deg`, against the guest's own frame there, with the
   correction and without (`guestReproject`); `--dolly f` moves the camera
-  straight down to f × its height instead, and also decodes the held
-  frame's distances by the posted view's scale, as before #344.
+  straight down to f × its height instead.
   The guest's status carries what its Cesium is loading (`load`:
   `cesium-guest/load.js`), in `scene.cesiumGuests` too; to make the guest
   load as with ion without ion, put a `CustomHeightmapTerrainProvider` on
@@ -268,6 +267,16 @@ tried and dropped.
   test what input does to a held frame, move the camera in a task after
   `renderLoop` returns with `_frameHeld` set (the slip of the ground under
   the clouds, design/CesiumGuest.md phase 2).
+- **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
+  `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth
+  texture with its near and log range, on the guest page or the page, and
+  `c.ui.layers._terrainDepth('earth')` whether the decode wrote it.  To
+  check it, read `_sceneRT`'s depth texture back through a full-screen pass
+  into an R32F target after a whole frame through the loop, and compare
+  with Cesium's `globe.pick` through pixel *centres* (corners read a pixel
+  and a half off at grazing angles).  Before/after frames need the clock
+  paused at the link's time (`;time:pause`): above 30 km the camera doesn't
+  turn with Earth, so two loads a few seconds apart see different ground.
 - **Cesium runs on a guest page by default** (design/CesiumGuest.md, [the
   default](design/CesiumGuest.md#the-default)): a probe that reads a body's
   widget (`c.ui.layers.bodies.earth.widget`, `Cesium`, `fadeOf` with tiles
