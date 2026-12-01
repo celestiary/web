@@ -203,11 +203,12 @@ gives while a GIBS day is drawn with Earth 10 px or more in radius on screen
 arrival, then fading: [CESIUM.md, credits](../../CESIUM.md#credits-policy)).
 
 The layer, by date (`cloudSource.js`, `cloudSource`; start dates from
-GIBS's GetCapabilities, 2026-10):
+GIBS's GetCapabilities, 2026-10; Suomi NPP's end from it, 2026-12):
 
 | Date | Primary | Fills its gaps |
 |---|---|---|
-| from 2018-01-05 | `VIIRS_NOAA20_CorrectedReflectance_TrueColor` | `VIIRS_SNPP_…` |
+| from 2026-11-03 | `VIIRS_NOAA20_CorrectedReflectance_TrueColor` | `MODIS_Aqua_…` |
+| 2018-01-05 to 2026-11-02 | `VIIRS_NOAA20_CorrectedReflectance_TrueColor` | `VIIRS_SNPP_…` |
 | 2015-11-24 to 2018-01-04 | `VIIRS_SNPP_CorrectedReflectance_TrueColor` | `MODIS_Aqua_…` |
 | 2002-07-03 to 2015-11-23 | `MODIS_Aqua_CorrectedReflectance_TrueColor` | `MODIS_Terra_…` |
 | 2000-02-24 to 2002-07-02 | `MODIS_Terra_CorrectedReflectance_TrueColor` | |
@@ -221,7 +222,12 @@ So the clouds don't move with the simulation's time of day: they are that
 day's early-afternoon clouds everywhere.  VIIRS's swaths overlap, so its
 gaps are polar night; MODIS's leave wedges between swaths at the equator,
 which the second satellite's cross.  GIBS answers 404 for a day missing from
-a layer (there are a few in each), and the secondary covers it.
+a layer (there are a few in each), and the secondary covers it.  That 404
+has no `Access-Control-Allow-Origin`, so the page sees a network error and
+the console a CORS error, harmless but noisy.  A layer that has ended takes
+a `to` date, so it isn't asked for at all: Suomi NPP's GIBS layer stops at
+2026-11-02 (its last range in GetCapabilities, read 2026-12-01), and after
+that every tile asked of it showed as a CORS error in production.
 
 **Why true colour.**  It is what NASA's photographs of Earth show (thin
 cloud translucent, thick cloud white), from the same instruments as the
