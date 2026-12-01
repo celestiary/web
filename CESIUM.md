@@ -598,6 +598,17 @@ texels (`detailTransfer.js`, `detailImagery.js`):
   a worker fails, the same composer runs on the main thread, as before
   (`?detailWorker=0` forces it, for comparison): its tiles are the
   worker's byte for byte.
+- **Where Bing has no tile, none.**  Past its coverage (the outback beyond
+  about level 19) Bing answers an empty tile, which its own policy discards.
+  The wrapper composed a tile there anyway, from the Blue Marble alone (no
+  ratio), and handed it to Cesium as valid: flat month's colour at the
+  finest level, which hid the parent's detail.  Low over the ground the
+  foreground went flat, came back when the camera rose (coarser tiles, which
+  Bing covers) and went flat again on the way down (the M2, 2026-12-01: the
+  foreground's terrain at levels 20–22, every layer "ready" at 20; #314).
+  Such a tile now answers `NO_DETAIL`, which the wrapper's own
+  `tileDiscardPolicy` discards, and Cesium draws the nearest ancestor's
+  detail instead, as for any discarded tile (`ImageryLayer._createTexture`).
 - **One detail layer per month shown**, in the months' order over all their
   bases, with alphas that make the result `(1 − d) × the months' Blue Marble
   + d × the months' details`, mixed by the same shares
