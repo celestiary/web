@@ -7,6 +7,7 @@
 
 
 import {decodeNewsToken} from './changelog.js'
+import {subsolarPoint, wrap180} from './nightSide.js'
 
 
 /**
@@ -72,7 +73,8 @@ export function isHomeEntry(state) {
  * link restore (Celestiary.openLink); and a screenshot each.  The images
  * are public/images/home/<id>.webp, rendered by tools/home/cards.mjs; any
  * 600 × 375 WebP of the view can replace one.  Earth's link is at the time
- * it's opened (`t=now`), so its image is one moment of it.
+ * it's opened (`t=now`), so its image is one moment of it, and it opens on
+ * the day side (cardLink).
  */
 export const HOME_CARDS = Object.freeze([
   {
@@ -83,12 +85,15 @@ export const HOME_CARDS = Object.freeze([
     link: null,
   },
   {
-    // At the moment it's opened (`t=now`, permalink.js TIME_NOW): over the
-    // same ground whatever the hour, its `cq` the body's; no asterisms and
-    // no labels (stars', bodies', galaxies'), nor orbits.
+    // At the moment it's opened (`t=now`, permalink.js TIME_NOW), its `cq`
+    // the body's; no asterisms and no labels (stars', bodies', galaxies'),
+    // nor orbits.  Over the Pacific and South America while they're in
+    // daylight, else turned round the pole to the day side (`daySide`,
+    // cardLink): at night the first frame was a black disc and a crescent.
     id: 'earth',
     title: 'Earth',
-    text: 'The Pacific and South America as they are this minute, under the latest day\'s clouds.',
+    text: 'Earth\'s day side as it is this minute, under the latest day\'s clouds.',
+    daySide: true,
     link: 'sun/earth@-38.1501,-99.3434,12.104919Mm;t=now;cq=0.3284,-0.0652,-0.0081,0.9423;fov=45deg;s=alpoGF',
   },
   {
@@ -111,6 +116,55 @@ export const HOME_CARDS = Object.freeze([
     link: 'sun@27.7228,47.4569,30373373.135557Tm;t=9779.5692jd;cq=-0.436,0.7975,0.0666,0.4116;fov=45deg;ev=1.33;s=alovTF',
   },
 ])
+
+
+/**
+ * How far from noon, degrees of the Sun's hour angle (4 min a degree), a
+ * day-side card keeps its own ground: within 3 hours of noon the disc
+ * under the camera is lit to its limb on the evening or morning side.
+ */
+export const DAY_SIDE_KEEP_DEG = 45
+const DEG = Math.PI / 180
+const LNG_DIGITS = 4
+const QUAT_DIGITS = 4
+
+
+/**
+ * A card's link as it opens at a moment.  A `daySide` card (Earth's, a `t=now`
+ * link whose `cq` is in the body's frame) whose ground is more than
+ * DAY_SIDE_KEEP_DEG from noon is turned round the body's pole to the noon
+ * meridian: its longitude moved and its `cq` turned with it, so the camera
+ * sees the lit disc from the same latitude, height and angle.  Any other
+ * card's link is as written.
+ *
+ * @param {{link: ?string, daySide?: boolean}} card
+ * @param {number} [ms] The moment, Unix ms
+ * @param {Function} [sunAt] The Sun from Earth at a Julian Day (tonight.js)
+ * @returns {?string}
+ */
+export function cardLink(card, ms = Date.now(), sunAt = undefined) {
+  if (!card.daySide || !card.link) {
+    return card.link
+  }
+  const m = card.link.match(/^([^@]+@)(-?[\d.]+),(-?[\d.]+)(,[^;]*;.*?\bcq=)(-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(.*)$/)
+  if (!m) {
+    return card.link
+  }
+  const lng = parseFloat(m[3])
+  const shift = -wrap180(lng - subsolarPoint(ms, sunAt).lng)
+  if (Math.abs(shift) <= DAY_SIDE_KEEP_DEG) {
+    return card.link
+  }
+  // The turn about the body's +Y (its pole) by `shift`, east positive
+  // (coords.js: east winds toward -Z), applied before the link's own.
+  const s = Math.sin(shift * DEG / 2)
+  const c = Math.cos(shift * DEG / 2)
+  const [x, y, z, w] = m.slice(5, 9).map(parseFloat)
+  const q = [(c * x) + (s * z), (c * y) + (s * w), (c * z) - (s * x), (c * w) - (s * y)]
+  const num = (v, digits) => String(Number(v.toFixed(digits)))
+  return `${m[1]}${m[2]},${num(wrap180(lng + shift), LNG_DIGITS)}${m[4]}` +
+    `${q.map((v) => num(v, QUAT_DIGITS)).join(',')}${m[9]}`
+}
 
 
 /**

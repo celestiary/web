@@ -1,6 +1,6 @@
 import React, {ReactElement, useCallback, useEffect, useRef, useState} from 'react'
 import {checkNew, freshIds, markSeen, stampEntries, unseenCount} from '../changelog'
-import {HOME_CARDS, cardImage} from '../home'
+import {HOME_CARDS, cardImage, cardLink} from '../home'
 import {handOffLoadingTitle} from '../loading'
 import {permalinkHref} from '../permalink'
 import SearchBar from './SearchBar'
@@ -116,7 +116,7 @@ export default function Homepage({celestiary, phase}) {
               </button> :
               <a
                 className='home-card'
-                href={cardHref(card.link)}
+                href={cardHref(cardLink(card))}
                 data-testid={`home-card-${card.id}`}
                 onClick={(e) => {
                   // A new tab or window takes the link itself.
@@ -124,7 +124,7 @@ export default function Homepage({celestiary, phase}) {
                     return
                   }
                   e.preventDefault()
-                  celestiary.openLink(card.link)
+                  celestiary.openLink(cardLink(card))
                 }}
               >
                 <img className='home-card-image' src={cardImage(card.id)} alt='' width='600' height='375'/>
