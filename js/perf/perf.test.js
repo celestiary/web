@@ -202,6 +202,23 @@ describe('Perf on', () => {
     expect(perf.note()).toBe('')
   })
 
+  it('keeps the hold for a guest page\'s frame out of the frame\'s CPU (ThreeUi; passes.js)', () => {
+    let t = 0
+    const perf = new Perf
+    expect(perf.install(fakeUi(), {search: '?perf=1', overlay: false, now: () => t})).toBe(true)
+    perf.frameBegin()
+    t += 2
+    perf.begin('hold')
+    t += 30
+    perf.end('hold')
+    t += 1
+    perf.frameEnd()
+    const sum = perf.stats.summary()
+    expect(sum.passes.find((p) => p.name === 'hold').cpu.mean).toBeCloseTo(30, 6)
+    expect(sum.total.cpu.mean).toBeCloseTo(3, 6)
+    perf.uninstall()
+  })
+
   it('shows CPU times and says so where there is no GPU timer', () => {
     const {perf} = on('?perf=1', fakeUi(fakeGl({timer: false})))
     for (let i = 0; i < 3; i++) {
