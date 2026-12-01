@@ -7,9 +7,11 @@ import {hostOrigin} from '../layer/origins.js'
 
 
 describe('the guest page celestiary loads', () => {
-  it('is none without ?cesium=iframe', () => {
-    expect(guestOptions('')).toBe(null)
-    expect(guestOptions('?cesiumGuest=http://localhost:5491/')).toBe(null)
+  it('is the default, and none with ?cesium=page', () => {
+    expect(guestOptions('').href).toBe(DEFAULT_GUEST_PAGE)
+    expect(guestOptions('?cesium=page')).toBe(null)
+    expect(guestOptions('?cesium=page&cesiumGuest=http://localhost:5491/')).toBe(null)
+    expect(guestOptions('?cesiumGuest=http://localhost:5491/').href).toBe('http://localhost:5491/cesium-guest.html')
   })
 
   it('is the fork\'s Pages by default', () => {

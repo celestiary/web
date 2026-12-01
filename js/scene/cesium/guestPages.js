@@ -40,6 +40,8 @@ export default class GuestPages {
     this._waits = []
     // requestGroundHeight's last request.
     this._heightId = 0
+    // The bodies whose guest page failed, on this page since (fallBack).
+    this.onPage = new Set()
   }
 
 
@@ -221,6 +223,13 @@ export default class GuestPages {
     }
     L.bodies[name] = body
     const own = () => L.bodies[name] === body
+    // A guest page that never answers (blocked, or its site down): Cesium on
+    // this page instead (CesiumLayers._fail).
+    setTimeout(() => {
+      if (L.bodies[name] === body && body.status === 'loading') {
+        L._fail(name, new Error(`no answer from ${page.origin} in ${GUEST_READY_MS / 1000} s`))
+      }
+    }, GUEST_READY_MS)
     const {renderer} = L.ui
     this._netgl = netgl
     body.receiver = netgl.makeNetGLHostReceiver({
@@ -251,6 +260,41 @@ export default class GuestPages {
       onError: (err) => console.warn('[cesium layer] replay error:', err),
     })
     body.receiver.onFrame((end) => own() && this._onFrame(body, end))
+  }
+
+
+  /**
+   * A body whose guest page failed, or never answered (load): Cesium on
+   * this page for it instead, from the next frame, which loads it
+   * (CesiumLayers.beforeRender, _load).  Once a body; a failure on this page
+   * is an error, as before (CesiumLayers._fail).
+   *
+   * @param {string} name
+   * @param {Error} err
+   * @returns {boolean} Whether it fell back
+   */
+  fallBack(name, err) {
+    const L = this.layers
+    const body = L.bodies[name]
+    if (!(body?.remote || body?.guest) || this.onPage.has(name)) {
+      return false
+    }
+    console.warn(`[cesium layer] ${name}'s guest page failed; Cesium on this page instead`, err)
+    this.onPage.add(name)
+    if (name === 'earth') {
+      L._freeNewYork()
+    }
+    body.credits?.remove()
+    body.iframe?.remove()
+    body.receiver?.stop?.()
+    delete L.bodies[name]
+    L._publishStatus(name, 'loading')
+    if (L.active.some((a) => a.name === name)) {
+      L._restore()
+      L.active = L.active.filter((a) => a.name !== name)
+      L._activeKey = null
+    }
+    return true
   }
 
 
@@ -709,6 +753,11 @@ export function guestWait(param) {
   const ms = Number(param)
   return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
+
+
+// How long a guest page has to answer (netgl:ready) before its body falls
+// back to Cesium on this page, ms: the guest loads Cesium as this page would.
+const GUEST_READY_MS = 45000
 
 
 // How many round trips, and waits, stats summarises.

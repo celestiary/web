@@ -189,11 +189,14 @@ celestiary's context at a chosen point in celestiary's frame.
 
 What is done to a body's widget is `cesiumBody.js` (`createWidget`,
 `applyView`, `sampleGround`, `tilesReady`); CesiumLayers computes each
-frame's view as plain data (`_viewOf`) and applies it.  With
-`?cesium=iframe`, Earth's Cesium runs on a page of its own instead, on
+frame's view as plain data (`_viewOf`) and applies it.  **By default (since
+2026-12-01) each body's Cesium runs on a page of its own instead**, on
 another origin, driven by the same views over portal-netgl's wire and
 composited the same way, in lockstep with celestiary's frame
-([design/CesiumGuest.md](design/CesiumGuest.md#phase-1-earth-from-the-guest-page)).
+([design/CesiumGuest.md](design/CesiumGuest.md#the-default)).  What's
+below describes Cesium on celestiary's page (`?cesium=page`, and the
+fallback when a body's guest page fails), which the guest page runs the same
+way, its frames replayed here.
 
 ```
 ThreeUi.renderLoop

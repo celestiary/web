@@ -93,8 +93,7 @@ function listFrom(list) {
 
 
 /**
- * The guest page celestiary loads with `?cesium=iframe` and no
- * `cesiumGuest`: main's, deployed to cesium-portal's root; or a build's own,
+ * The guest page celestiary loads with no `cesiumGuest`: main's, deployed to cesium-portal's root; or a build's own,
  * CESIUM_GUEST_PAGE (esbuild/common.js), which a PR preview sets to its
  * guest's preview, under `pr-preview/pr-<n>/` there, so the two are of one
  * commit.
@@ -120,15 +119,17 @@ export const GUEST_VERSION = 6
 
 
 /**
- * Whether the page asks for Cesium in a page of its own, and which: `?cesium=iframe`, and
- * `?cesiumGuest=<url>` for another copy (a local server, a preview), if allowed.
+ * Where Cesium runs: on a page of its own, the default since 2026-12-01
+ * (design/CesiumGuest.md), unless `?cesium=page` asks for this page;
+ * `?cesiumGuest=<url>` for another copy of the guest page (a local server, a
+ * preview), if allowed.  `?cesium=iframe`, the switch before, still works.
  *
  * @param {string} search location.search
  * @returns {?URL} The guest page, or null for Cesium on this page
  */
 export function guestOptions(search) {
   const params = new URLSearchParams(search ?? '')
-  if (params.get('cesium') !== 'iframe') {
+  if (params.get('cesium') === 'page') {
     return null
   }
   const asked = params.get('cesiumGuest')
