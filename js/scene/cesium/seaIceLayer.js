@@ -25,16 +25,20 @@
  * @param {object} map SeaIceMap
  * @param {boolean} on Whether the sea ice is shown (the 'W' setting)
  * @param {Array<number>} rgb The ice's colour, sRGB bytes (seaIceShader.js SEA_ICE_RGB)
+ * @param {number} [now] performance.now()
  */
-export function syncSeaIceLayer(body, map, on, rgb) {
+export function syncSeaIceLayer(body, map, on, rgb, now = performance.now()) {
   const {Cesium, widget} = body
   if (!widget?.imageryLayers || typeof document === 'undefined') {
     return
   }
-  body.seaIce ??= {layer: null, url: null, version: 0, building: false}
+  body.seaIce ??= {layer: null, url: null, version: 0, building: false, builtAt: -Infinity}
   const state = body.seaIce
-  if (map.version > state.version && !state.building) {
+  // While the clock steps the frame moves on many times a second: a layer
+  // at most every REBUILD_MS, which a timelapse doesn't miss.
+  if (map.version > state.version && !state.building && now - state.builtAt >= REBUILD_MS) {
     state.building = true
+    state.builtAt = now
     const version = map.version
     buildLayer(Cesium, map, rgb).then(({layer, url}) => {
       if (widget.isDestroyed?.()) {
@@ -46,8 +50,19 @@ export function syncSeaIceLayer(body, map, on, rgb) {
       layer.alpha = state.layer?.alpha ?? 0
       layers.add(layer, night ? layers.indexOf(night) : undefined)
       if (state.layer) {
-        layers.remove(state.layer, true)
-        URL.revokeObjectURL(state.url)
+        // Removed, not destroyed at once: a globe tile still loading in this
+        // frame can hold the old layer, and Cesium throws on a destroyed one
+        // (a DeveloperError that took Earth's layer down while the clock
+        // stepped).  Destroyed once the tiles have let it go.
+        const old = state.layer
+        const oldUrl = state.url
+        layers.remove(old, false)
+        setTimeout(() => {
+          if (!old.isDestroyed()) {
+            old.destroy()
+          }
+          URL.revokeObjectURL(oldUrl)
+        }, DESTROY_AFTER_MS)
       }
       Object.assign(state, {layer, url, version})
     }).catch((err) => {
@@ -87,3 +102,8 @@ async function buildLayer(Cesium, map, rgb) {
   return {layer: new Cesium.ImageryLayer(provider, {alpha: 0}), url}
 }
 
+
+// The fastest the layer is made again, ms.
+const REBUILD_MS = 250
+// How long a replaced layer is kept before it's destroyed, ms.
+const DESTROY_AFTER_MS = 2000

@@ -204,7 +204,9 @@ export default class SeaIceMap {
     for (const date of daysToTry(source)) {
       status.building = date
       const specs = tilesOf(date)
-      const tiles = await mapLimit(specs, TILE_CONCURRENCY, (s) => this.fetchTile(s.url).catch(() => null))
+      // A load gone stale (the clock started stepping) asks for no more tiles.
+      const fetchOne = (s) => (stale() ? Promise.resolve(null) : this.fetchTile(s.url).catch(() => null))
+      const tiles = await mapLimit(specs, TILE_CONCURRENCY, fetchOne)
       if (stale()) {
         return false
       }
