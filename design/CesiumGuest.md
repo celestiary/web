@@ -701,7 +701,9 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   asks to measure 0 against it).  `?cesiumWait=0` never waits (#314): each
   frame is drawn with the guest's last frame in, corrected to the camera,
   and the next view goes when that one is in, so the two pages run at
-  their own rates (it read as the default before 2026-12-01).  The edges a
+  their own rates (it read as the default before 2026-12-01); since
+  [never waiting](#never-waiting-314), not until the body's tiles are
+  first in.  The edges a
   corrected frame leaves uncovered are the open problem it leaves (RFC 0003
   §4.5).
 - **The day frame is kept while a view has night lights.**  A view's two
@@ -810,7 +812,7 @@ looks on a real GPU while tiles stream; the preview is where to look.
 Since 2026-12-01 the guest page is the default (`guestOptions`): every
 body's Cesium runs on one, the frames waited for as before (`cesiumWait=0`,
 never waiting, stays an option: at 377 m with ion's terrain the guest never
-settled with it, not understood yet, #314).  The measurements that decided
+settled with it, [below](#never-waiting-314)).  The measurements that decided
 it, on the M2 (2026-12-01, `?perf=1`):
 - at 5,700 km both ways run at the display's 60 fps, and look alike;
 - at 377 m over Australia, ion's terrain streaming, the guest page is
@@ -831,6 +833,97 @@ from `CesiumLayers._fail`), from the next frame, with a warning in the console; 
 there is an error, as before.  Headless, with the guest's host refusing
 every request: the fallback at 45 s, Earth's Cesium shown on the page at
 62 s.
+
+## Never waiting (#314)
+
+`?cesiumWait=0` composes the guest's latest frame, corrected, and never holds
+a frame for it: the next view goes when the last one's frame is in.  On the
+maintainer's M2 (2026-12-01, the preview with ion's World Terrain and Bing,
+`?perf=1`), at 377 m over Australia,
+
+    #sun/earth@-26.3439,133.7373,377m;t=9830.730113jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF
+
+Earth's Cesium never came on with it: the body stayed warming
+(`cesiumActive: []`), its guest's status never saying its tiles were in,
+while the guest's frames were replayed every frame.  At 5,700 km it ran at
+60 fps, the layer on.
+
+| at 377 m | guest's frame (Cesium + post) | round trip (in, back) | views a second |
+|---|---|---|---|
+| waiting (the default) | 11.2 ms (8.9 + 2.3) | 19 ms | 36.6, the layer on |
+| `cesiumWait=0` | 48.4 ms (39.0 + 9.4) | 80.8 ms (13.9, 18.5) | about 12, never on |
+
+What those say:
+- The guest's batches were four times as big (`postMs`, a structured clone,
+  goes with the bytes): its frames carried tiles' uploads the whole time.
+  The heavier frames are the tiles still loading, not a cost of their own.
+- The view waited 14 ms to be taken (`toGuestMs`): the guest's thread was
+  busy between frames with the tiles' callbacks (decodes, the detail
+  workers' tiles, terrain meshes), not idle.  The way back, 18.5 ms, is this
+  page busy drawing at 60 fps when the frame lands.
+- Cesium loads only while it renders: each render issues requests
+  (`RequestScheduler.update`), takes 5 ms of the load queue
+  (`_loadQueueTimeSlice`) and uploads what came in.  A guest that renders 12
+  times a second, slowly, loads at a third of the rate, with heavy frames for
+  as long as it loads.
+
+**Not reproduced headless** (SwiftShader, two sites, no ion): with real
+terrain (Terrarium's heights through Node, a `CustomHeightmapTerrainProvider`
+put in the guest), ion's detail pipeline on stand-in imagery (asset 2 stubbed
+as a URL template to level 19, tiles 75 to 225 ms late), and the guest made
+200 ms slower a frame with a busy wait, never waiting settled every time, in
+20 to 50 s, the queues empty, no request cancelled (114 started for 180
+detail tiles).  Headless this page draws 2 to 14 frames a second, so the
+guest had 100 to 500 ms to itself between frames: the M2's rhythm, this page
+at 60 fps and the guest the slow one, isn't one SwiftShader makes.  The
+guest's GL calls that wait on the GPU process headless were the programs'
+link status alone, a few ms a frame while new imagery combinations compiled.
+
+**The candidates**, and what tells them apart in a `?perf=1` snapshot's
+`scene.cesiumGuests` (`GuestPages.stats`), from the guest's status's `load`
+(`cesium-guest/load.js`):
+- *Tiles thrown away and loaded again*: `load.queue` stays long while
+  `load.requests.started` keeps growing, or `cancelled` does, or
+  `load.layersAdded` grows (an imagery layer added reloads every tile's
+  imagery), or `load.detail.waiting` stays high (ion's detail tiles queued
+  for the workers).
+- *The GPU process*: Chromium runs every page's GL in one GPU process, so a
+  guest's call that waits for it (a program's link status, a query, a read)
+  waits behind this page's frames too, and never waiting, this page draws
+  all the time.  `syncMs` (the guest's waiting calls, a frame) and
+  `load.sync.slowest` say how much of `cesiumMs` it is.
+- *No time between frames*: `idleMs` (from the guest's last frame's end to
+  the next view in) against `guestMs`, and `viewsPerS`.
+- *Views that differ*: `load.moved` (metres and degrees since the view
+  before) above float noise with the camera still.
+- And `shown`, `shownAfterS` (the guest page ready to the layer on) and
+  `tilesLoaded` (the share of the last 240 statuses with the tiles in).
+
+**The change**: with `cesiumWait=0` a body waits as in lockstep until its
+tiles are first in (`GuestPages._waitsOf`; `lockstep` in the snapshot), then
+never.  That's the phase the M2 failed, and lockstep came on at the same view:
+this page then idles while the guest draws, and the guest draws a frame per
+frame of this page's.  `?cesiumWaitWhile=loading` waits whenever the guest's
+tiles are loading, `never` is the old behaviour, to reproduce it;
+`?cesiumPace=ms` sends a view no sooner than that after the last one's frame
+landed (the guest's time to itself, to try the starved thread).  Headless
+with the change: lockstep until the tiles were in, the layer on 32 s after
+the guest page was ready, then never waiting.
+
+**To check on the M2** (the PR's preview with its own guest page,
+`cesiumGuest=https://pablo-mayrgundter.github.io/cesium-portal/pr-preview/pr-<n>/cesium-guest.html`,
+`?perf=1`, at the view above; a snapshot each after a minute):
+1. `cesiumWait=0`: the layer should come on (`shown`, `shownAfterS` near the
+   default's), then never wait.  If it doesn't, the snapshot's `load` says
+   where it's stuck.
+2. `cesiumWait=0&cesiumWaitWhile=never`: the old behaviour.  If `syncMs` is
+   most of `cesiumMs`, it's the GPU process; if `requests.started` and the
+   queues climb together, tiles are reloaded; if neither and `idleMs` is near
+   0, the guest's thread is starved.
+3. `cesiumWait=0&cesiumWaitWhile=never&cesiumPace=20`: if the layer comes on
+   with the pace, the guest needed time between frames.
+4. In the console of 2, `c.ui.setFrameCap(30)`: if the layer then comes on,
+   this page's frames were in the guest's way (the GPU process).
 
 ## Open questions
 

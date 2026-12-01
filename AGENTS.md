@@ -255,6 +255,14 @@ tried and dropped.
   correction and without (`guestReproject`); `--dolly f` moves the camera
   straight down to f × its height instead, and also decodes the held
   frame's distances by the posted view's scale, as before #344.
+  The guest's status carries what its Cesium is loading (`load`:
+  `cesium-guest/load.js`), in `scene.cesiumGuests` too; to make the guest
+  load as with ion without ion, put a `CustomHeightmapTerrainProvider` on
+  Terrarium's heights (through Node) in the guest's frame and stub ion's
+  asset 2 as a URL template (design/CesiumGuest.md, [never
+  waiting](design/CesiumGuest.md#never-waiting-314)); headless, this page is
+  too slow to keep a guest busy, so never waiting (`?cesiumWait=0`) settles
+  there where it didn't on the M2.
   A probe that moves the camera from the render loop (`_keepAboveGround`)
   never moves it while a frame is held, as a drag's `pointermove` does: to
   test what input does to a held frame, move the camera in a task after

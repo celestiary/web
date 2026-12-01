@@ -15,14 +15,25 @@ export default class GuestPages {
    * @param {object} layers The CesiumLayers
    * @param {number} [version] This page's guest protocol (origins.js
    *   GUEST_VERSION): an older guest page is reported, once
+   * @param {string} [search] The page's query (location.search)
    */
-  constructor(layers, version = 0) {
+  constructor(layers, version = 0, search = typeof location === 'undefined' ? '' : location.search) {
     this.layers = layers
     this.version = version
-    const params = new URLSearchParams(typeof location === 'undefined' ? '' : location.search)
+    const params = new URLSearchParams(search)
+    // The waits of lockstep, as CesiumLayers has them before ?cesiumWait:
+    // what a frame waits while it never would otherwise (_waitsOf).
+    this._lockstepWaits = {corrected: layers.guestWaitMs, uncorrected: layers.guestWaitUncorrectedMs}
     // ?cesiumWait=ms sets both waits (CesiumLayers.guestWaitMs); 0 never
     // waits: each frame is drawn with the guest's last frame in, corrected
     // to the camera, and the next view goes when that one is in (#314).
+    // Except while ?cesiumWaitWhile says (waitWhile): by default while the
+    // body warms, until its tiles are first in.
+    this.waitWhile = waitWhile(params.get('cesiumWaitWhile'))
+    // ?cesiumPace=ms: a view goes no sooner than this after the last one's
+    // frame landed, so the guest page has that long to itself between
+    // frames (for design/CesiumGuest.md's "Never waiting"); 0 by default.
+    this.paceMs = guestWait(params.get('cesiumPace')) ?? 0
     const wait = guestWait(params.get('cesiumWait'))
     if (wait !== null) {
       layers.guestWaitMs = wait
@@ -252,6 +263,7 @@ export default class GuestPages {
       beforeFrame: (end) => this._onPart(body, end),
       onReady: () => {
         if (own() && body.status === 'loading') {
+          body.readyAt = performance.now()
           body.status = 'ready'
           L._publishStatus(name, 'ready')
         }
@@ -309,8 +321,9 @@ export default class GuestPages {
   postViews(drawn) {
     this._tick++
     const L = this.layers
+    const now = performance.now()
     const remote = drawn.filter(({name}) => L.bodies[name]?.remote && L.bodies[name].status === 'ready' &&
-      L.bodies[name].waiting === null)
+      L.bodies[name].waiting === null && !(now < (L.bodies[name].landedAt ?? -Infinity) + this.paceMs))
     if (remote.length === 0) {
       return
     }
@@ -349,11 +362,39 @@ export default class GuestPages {
       // Short when a late frame can be corrected to the camera; else as
       // long as before the correction, or it's drawn where it was.
       body.node = node
-      body.holdUntil = body.postedAt + (this._correctable(body) ? L.guestWaitMs : L.guestWaitUncorrectedMs)
+      const waits = this._waitsOf(body)
+      body.holdUntil = body.postedAt + (this._correctable(body) ? waits.corrected : waits.uncorrected)
       // New York, drawn by the guest page's Cesium: the switch.
       const nyc = name === 'earth' ? L.newYork.enabled : undefined
       body.receiver.post({type: 'cesium:view', viewId, view, lights: body.postedLights, nyc})
     }
+  }
+
+
+  /**
+   * How long a frame waits for a body's guest page's frame of its view:
+   * CesiumLayers' waits (?cesiumWait); but with those 0, never waiting,
+   * lockstep's while `waitWhile` says (#314).  Never waiting, a frame never
+   * stops for the guest's, so this page draws at its own rate, the guest
+   * draws a frame per round trip, and both are busy all the time: on the
+   * maintainer's M2 at 377 m over Australia with ion's terrain, the guest's
+   * frames took 48 ms (11 with the wait), it drew 12 a second, and Earth's
+   * tiles never read loaded, so the body stayed warming and Cesium's ground
+   * never came on (design/CesiumGuest.md, "Never waiting").  With the wait
+   * the same view came on.  So by default ('warming') a body waits until its
+   * tiles are first in, as with the wait, and never after; 'loading' waits
+   * whenever its guest's tiles are loading; 'never' never waits, as before.
+   *
+   * @param {object} body
+   * @returns {{corrected: number, uncorrected: number}} ms, for a frame whose
+   *   last could be corrected to the camera, and one whose couldn't
+   */
+  _waitsOf(body) {
+    const L = this.layers
+    const never = L.guestWaitMs === 0 && L.guestWaitUncorrectedMs === 0
+    body.lockstep = never && (this.waitWhile === 'loading' ? !(body.shown && body.tilesLoaded) :
+      this.waitWhile === 'warming' && !body.shown)
+    return body.lockstep ? this._lockstepWaits : {corrected: L.guestWaitMs, uncorrected: L.guestWaitUncorrectedMs}
   }
 
 
@@ -412,6 +453,7 @@ export default class GuestPages {
     body.frames++
     if (end.viewId === undefined || end.viewId === body.waiting) {
       const landed = performance.now()
+      body.landedAt = landed
       body.steps.trips++
       body.steps.tripMs += landed - body.postedAt
       // Split when the frame's status (its timing) follows it in.
@@ -559,6 +601,14 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
+      // What it's loading and what its frame waited on (cesium-guest/load.js),
+      // and whether its tiles read loaded, over the last statuses (stats).
+      body.load = msg.load ?? null
+      body.loadedRuns ??= []
+      body.loadedRuns.push(body.tilesLoaded)
+      if (body.loadedRuns.length > GUEST_STATS_N) {
+        body.loadedRuns.shift()
+      }
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null
       // Its night lights' layer, and that their frame works.
       body.night = msg.night === true
@@ -608,7 +658,13 @@ export default class GuestPages {
     // page to finish its own frame's work (its scene) and go idle, and the
     // rest (the clone across, the receiver's dispatch and decode).
     const hostBusyMs = !Number.isFinite(trip.heldAt) ? null : Math.max(0, Math.min(backMs, (origin + trip.heldAt) - guestDone))
+    const load = msg.load
     body.trips.push({tripMs: trip.landed - trip.postedAt, toGuestMs, guestMs: t.renderMs, backMs, hostBusyMs,
+      landed: trip.landed,
+      // The guest's time between frames, and its frame's GL calls that waited
+      // on the GPU process (#314; cesium-guest/load.js).
+      idleMs: Number.isFinite(load?.idleMs) ? load.idleMs : null,
+      syncMs: Number.isFinite(load?.sync?.ms) ? load.sync.ms : null,
       // The guest's frame split (#312): Cesium's render with its recording,
       // and the frame-ends' posts.
       cesiumMs: Number.isFinite(t.cesiumMs) ? t.cesiumMs : null, postMs: Number.isFinite(t.postMs) ? t.postMs : null})
@@ -647,10 +703,23 @@ export default class GuestPages {
       const mean = xs.reduce((a, b) => a + b, 0) / xs.length
       return {mean: +mean.toFixed(2), p95: +sorted[Math.min(sorted.length - 1, Math.floor(0.95 * sorted.length))].toFixed(2)}
     }
+    const measured = (xs) => xs.filter((x) => x !== null && x !== undefined)
     return Object.entries(this.layers.bodies).filter(([, b]) => b.remote).map(([name, b]) => ({
       name,
       origin: b.origin,
       frames: b.frames,
+      // Whether Cesium's ground is on (CesiumLayers.beforeRender), and how
+      // long after the guest page was ready it came on; the share of the
+      // last statuses whose tiles read loaded (#314).
+      shown: b.shown === true,
+      shownAfterS: Number.isFinite(b.fadeStart) && Number.isFinite(b.readyAt) ? +((b.fadeStart - b.readyAt) / 1000).toFixed(1) : null,
+      tilesLoaded: b.loadedRuns?.length ? +(b.loadedRuns.filter(Boolean).length / b.loadedRuns.length).toFixed(3) : null,
+      // The waiting: ?cesiumWait=0's lockstep now (_waitsOf), its rule, the pace.
+      lockstep: b.lockstep === true,
+      waitWhile: this.waitWhile,
+      paceMs: this.paceMs,
+      // The guest's frames a second, over the trips summarised.
+      viewsPerS: viewsPerSecond(b.trips),
       inStep: b.steps.drawn ? +(b.steps.inStep / b.steps.drawn).toFixed(3) : null,
       n: b.trips.length,
       tripMs: stat(b.trips.map((x) => x.tripMs)),
@@ -663,6 +732,12 @@ export default class GuestPages {
       cesiumMs: stat(b.trips.map((x) => x.cesiumMs).filter((x) => x !== null && x !== undefined)),
       postMs: stat(b.trips.map((x) => x.postMs).filter((x) => x !== null && x !== undefined)),
       hostBusyMs: stat(b.trips.map((x) => x.hostBusyMs).filter((x) => x !== null && x !== undefined)),
+      // The guest's own: its time between frames, and its GL calls' waits
+      // on the GPU process, a frame (cesium-guest/load.js; #314).
+      idleMs: stat(measured(b.trips.map((x) => x.idleMs))),
+      syncMs: stat(measured(b.trips.map((x) => x.syncMs))),
+      // What it was loading after its last frame (load.js loadOf).
+      load: b.load ?? null,
       waitMs: stat(this._waits),
       // Frames composed for a camera other than their view's (_correction),
       // and the replay's corrected draws.
@@ -738,6 +813,29 @@ export default class GuestPages {
     renderer.setClearColor(this.layers._clearColor, clearAlpha)
     renderer.setRenderTarget(cesiumRT)
   }
+}
+
+
+/**
+ * @param {?string} param ?cesiumWaitWhile's value
+ * @returns {string} When a frame waits with ?cesiumWait=0 (GuestPages._waitsOf):
+ *   'warming' (the default), 'loading' or 'never'
+ */
+export function waitWhile(param) {
+  return ['loading', 'never'].includes(param) ? param : 'warming'
+}
+
+
+/**
+ * @param {Array<{landed: number}>} trips
+ * @returns {?number} Round trips a second over them, or null for under two
+ */
+export function viewsPerSecond(trips) {
+  if (trips.length < 2) {
+    return null
+  }
+  const span = trips.at(-1).landed - trips[0].landed
+  return span > 0 ? +(((trips.length - 1) * 1000) / span).toFixed(1) : null
 }
 
 

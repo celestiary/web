@@ -6,6 +6,7 @@ import {applyView, createWidget, renderNightLights, sampleGround, terrainHeight,
 import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
+import {countLayersAdded, loadOf, viewMoved, watchSyncCalls} from './load.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
 import {guestSeaIce} from './seaIce.js'
 
@@ -26,11 +27,13 @@ import {guestSeaIce} from './seaIce.js'
 // (portal-netgl 0.6.10's cesiumFrameEnd).  After each frame a `cesium:status` says its
 // protocol (origins.js GUEST_VERSION), whether
 // the tiles for that view are in, the terrain's height under the camera,
-// the credits, when they change, whether it has night lights, and the
-// frame's timing: when the view came in (wall clock) and how long the frame
-// took.  A view with `lights` renders the night lights' frame too, after the
-// day frame, its frame-end tagged `part: 'emission'` (portal-netgl 0.6.8's
-// parts, RFC 0002 §6.3's name; 'lights' before GUEST_VERSION 3), which
+// the credits, when they change, whether it has night lights, the
+// frame's timing (when the view came in, on the wall clock, and how long the
+// frame took), and what Cesium is loading and what the frame waited on
+// (`load`: load.js, for ?perf=1's snapshot; #314).  A view with `lights`
+// renders the night lights' frame too, after the day frame, its frame-end
+// tagged `part: 'emission'` (portal-netgl 0.6.8's parts, RFC 0002 §6.3's
+// name; 'lights' before GUEST_VERSION 3), which
 // the host replays into a target of its own (CesiumLayers._drawNightLights).
 // A `cesium:height {id, lat, lng, radius}` is answered with the terrain's height there
 // (CesiumLayers.requestGroundHeight, for a landing).
@@ -69,6 +72,8 @@ if (!origin || window.parent === window || !Object.hasOwn(CESIUM_BODIES, name)) 
 
 /** Load Cesium and the link, and serve the host's views. */
 async function start() {
+  // The GL calls that wait on the GPU process, timed from the first (load.js).
+  const sync = watchSyncCalls(globalThis.WebGL2RenderingContext?.prototype)
   const data = dataBase(params.get('data'))
   if (data) {
     setDataBaseUrl(data)
@@ -114,6 +119,7 @@ async function start() {
     onError: fail,
   })
   body.container = container
+  countLayersAdded(body)
   const {core} = guest
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.
@@ -127,6 +133,10 @@ async function start() {
   // The part being rendered: null for the day frame, 'emission' for the
   // night lights' frame.
   let part = null
+  // When the last frame ended, and its view: the time this page had between
+  // frames, and how far the view moved (load.js).
+  let lastEnd = null
+  let lastView = null
   const endFrame = () => {
     const e0 = performance.now()
     if (cesiumMs === null && frameT0 !== null) {
@@ -223,6 +233,9 @@ async function start() {
     // from there to its batch posted (the frame-end posts it, in render).
     const t0 = performance.now()
     const receivedAt = performance.timeOrigin + t0
+    const idleMs = lastEnd === null ? null : Math.round((t0 - lastEnd) * 100) / 100
+    const moved = viewMoved(lastView, msg.view)
+    lastView = msg.view
     endedAt = null
     frameT0 = t0
     cesiumMs = null
@@ -272,6 +285,7 @@ async function start() {
       newYork: newYorkStatus(nyc),
       newYorkStep: nyc ? (nyc.status === 'ready' ? `stage, ${nyc.city?.stage?.chunks ?? 0} chunks left` : nyc.step) : null,
       timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0, cesiumMs, postMs},
+      load: loadOf(body, {sync: sync.take(), idleMs, moved}),
     }
     const now = JSON.stringify(creditsOf(creditContainer))
     if (now !== credits) {
@@ -279,6 +293,7 @@ async function start() {
       status.credits = JSON.parse(now)
     }
     core.transport.post(status)
+    lastEnd = performance.now()
   }
 
   base.onMessage((msg) => {
