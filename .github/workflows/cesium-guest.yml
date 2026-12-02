@@ -8,6 +8,16 @@ name: Cesium guest
 # files there: main to the root, a PR to pr-preview/pr-<n>/, removed when the
 # PR closes.  `?cesium=iframe&cesiumGuest=<that page>` loads it.
 #
+# main also goes to v<GUEST_VERSION>/ (js/cesium-guest/origins.js), the URL a
+# host outside celestiary pins (design/CesiumGuestAPI.md, "The page and its
+# URL"): v8/ is main's latest while main speaks protocol 8, and stays as it
+# was once main moves on.  The root's deploy never deletes a v<N>/: its
+# clean-up excludes them, and its own folder never has one (the deploy
+# action's excludes protect a directory only while the folder deployed has
+# none of that name; portal's v/ snapshots were lost that way, AGENTS.md
+# there).  Beside the guest: its protocol's types
+# (cesium-guest-protocol.d.ts) and the example host (example-host/).
+#
 # Pushes with the CESIUM_GUEST_DEPLOY_KEY secret (a deploy key with write
 # access on cesium-portal); without it, nothing is deployed.
 
@@ -56,14 +66,32 @@ jobs:
           lfs: 'false'
           noindex: 'true'
 
-      - name: The guest's files, without source maps
+      - name: The guest's files, without source maps, its types and the example host
         if: env.HAS_KEY == 'true'
         run: |
           mkdir -p guest
           cp -r docs/cesium-guest.html docs/cesium-guest docs/cesium guest/
           find guest -name '*.map' -delete
+          cp js/cesium-guest/protocol.d.ts guest/cesium-guest-protocol.d.ts
+          node tools/cesium-guest/example.mjs --build guest/example-host
           touch guest/.nojekyll
+          if find guest -mindepth 1 -maxdepth 1 -type d -name 'v[0-9]*' | grep -q .; then
+            echo "guest/ has a v<N>/ of its own: the root's deploy would delete the versions" >&2
+            exit 1
+          fi
           du -sh guest
+
+      - name: The guest's protocol version
+        id: version
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          version=$(sed -n 's/^export const GUEST_VERSION = \([0-9][0-9]*\)$/\1/p' js/cesium-guest/origins.js)
+          if [ -z "$version" ]; then
+            echo "no GUEST_VERSION in js/cesium-guest/origins.js" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "guest protocol $version"
 
       - name: Deploy (main)
         if: env.HAS_KEY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -74,8 +102,27 @@ jobs:
           folder: guest
           ssh-key: ${{ secrets.CESIUM_GUEST_DEPLOY_KEY }}
           clean: true
-          clean-exclude: pr-preview/
+          # rsync excludes, which --delete leaves alone: the previews and
+          # every version (anchored at the root, directories only).
+          clean-exclude: |
+            pr-preview/
+            /v[0-9]*/
           commit-message: "celestiary/web@${{ github.sha }}: the Cesium guest"
+          git-config-name: github-actions[bot]
+          git-config-email: 41898282+github-actions[bot]@users.noreply.github.com
+
+      - name: Deploy (main, versioned)
+        if: env.HAS_KEY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: JamesIves/github-pages-deploy-action@v4.8.0
+        with:
+          repository-name: ${{ env.GUEST_REPO }}
+          branch: gh-pages
+          folder: guest
+          target-folder: v${{ steps.version.outputs.version }}
+          ssh-key: ${{ secrets.CESIUM_GUEST_DEPLOY_KEY }}
+          # Within v<N>/ only.
+          clean: true
+          commit-message: "celestiary/web@${{ github.sha }}: the Cesium guest, protocol ${{ steps.version.outputs.version }}"
           git-config-name: github-actions[bot]
           git-config-email: 41898282+github-actions[bot]@users.noreply.github.com
 

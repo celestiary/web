@@ -8,7 +8,7 @@ import CesiumLayers, {
   BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
 } from './CesiumLayers.js'
 import GuestPages, {guestNear, guestOverscan, guestWait} from './guestPages.js'
-import {SHOW_REFINING_SHARE, applyNear, groundTop, sunlitShader, tilesDrawable} from './cesiumBody.js'
+import {DEFAULT_FAR, SHOW_REFINING_SHARE, applyNear, applyView, groundTop, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -1160,6 +1160,42 @@ describe('?cesiumNear', () => {
     expect(guestNear('2')).toBe(null)
     expect(guestNear('-1')).toBe(null)
     expect(guestNear('far')).toBe(null)
+  })
+})
+
+
+describe('applyView', () => {
+  // A host that isn't celestiary may leave out far, detail and month
+  // (design/CesiumGuestAPI.md): Cesium's far plane, its screen-space error, and
+  // the widget's first month, which a blend of undefined months would have
+  // tried to add as a layer.
+  it('defaults far, detail and month for a host that sends none', () => {
+    class Cartesian3 {
+      constructor(x = 0, y = 0, z = 0) {
+        Object.assign(this, {x, y, z})
+      }
+      static fromArray(a, i, out) {
+        return Object.assign(out, {x: a[i], y: a[i + 1], z: a[i + 2]})
+      }
+      static cross(a, b, out) {
+        return Object.assign(out, {x: (a.y * b.z) - (a.z * b.y), y: (a.z * b.x) - (a.x * b.z), z: (a.x * b.y) - (a.y * b.x)})
+      }
+    }
+    const camera = {position: new Cartesian3(), direction: new Cartesian3(), up: new Cartesian3(), right: new Cartesian3(),
+      frustum: {near: 0.1}, positionCartographic: {height: 2e7}}
+    const entry = {month: 5, base: {ready: true, alpha: 1}, tiles: {alpha: 1}, detail: null, ready: true, shown: 1, at: 0}
+    const body = {
+      name: 'earth', Cesium: {Cartesian3}, month: 5, ion: null,
+      widget: {scene: {camera, globe: {tilesLoaded: true}, light: {}}},
+      season: {last: null, entries: [entry], detail: 0, ion: false},
+    }
+    applyView(body, {position: [2.6e7, 0, 0], direction: [-1, 0, 0], up: [0, 0, 1], fov: 1, size: [640, 400],
+      sunDirection: [0, -1, 0], fovyRad: 0.7, heightM: 2e7})
+    expect(camera.frustum.far).toBe(DEFAULT_FAR)
+    expect(body.widget.scene.globe.maximumScreenSpaceError).toBe(2)
+    expect(body.season.entries.map((e) => e.month)).toEqual([5])
+    // Looking at the centre from over 0°, 0° with north up: east is +y.
+    expect(camera.right.y).toBe(1)
   })
 })
 

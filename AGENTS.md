@@ -28,6 +28,7 @@ tried and dropped.
 | Cesium layers: Earth, Moon, Mars in place | [CESIUM.md](CESIUM.md): [architecture](CESIUM.md#architecture), [camera, light and ground](CESIUM.md#camera-and-light-coupling), [data](CESIUM.md#data), [atmospheres](CESIUM.md#atmospheres), [tiles and lighting](CESIUM.md#tiles-and-lighting-ion-3d-tiles), [parity check](CESIUM.md#parity-check), [follow-ups](CESIUM.md#follow-ups) |
 | Changing Cesium itself: the fork (celestiary/cesium), the patches in `patches/`, upstreaming | [CESIUM.md, patching Cesium](CESIUM.md#patching-cesium) |
 | Cesium on a page of its own, on the fork's Pages, as a cross-origin NetGL guest (the default since 2026-12-01; `?cesium=page` for the same page, the fallback): what crosses, lag, hosting | [design/CesiumGuest.md](design/CesiumGuest.md) |
+| The Cesium guest page as another app's guest (Share's): its host API, the URL, messages, frame-ends, colour, depth, versions (`v<N>/`), types (`js/cesium-guest/protocol.d.ts`) and the standalone three.js host (`examples/cesium-guest-host/`, `yarn cesium-guest-example`) | [design/CesiumGuestAPI.md](design/CesiumGuestAPI.md) |
 | New York as a peer guest beside Cesium, by Cesium's exact depth sampled in celestiary's context (proposed, #392; prototyped) | [design/NewYorkPeer.md](design/NewYorkPeer.md) |
 | Slop New York at Manhattan in Earth's Cesium layer (the layers control's *New York (3D city)*, `layers:nyc`, `?nyc=1`): the nested NetGL chain, Cesium's external renderers, the city's colour contract | [CESIUM.md, New York](CESIUM.md#new-york) |
 | The Sun's activity by date, spots, flares, prominences, corona, CMEs, eclipses, glare, solar wind | [js/scene/Sun.md](js/scene/Sun.md); the photosphere and every star: [js/scene/Stars.md](js/scene/Stars.md) |
@@ -259,6 +260,21 @@ tried and dropped.
   test what input does to a held frame, move the camera in a task after
   `renderLoop` returns with `_frameHeld` set (the slip of the ground under
   the clouds, design/CesiumGuest.md phase 2).
+- **The Cesium guest's example host: `yarn cesium-guest-example`**
+  ([design/CesiumGuestAPI.md](design/CesiumGuestAPI.md#the-example-host)).
+  After `CESIUM_ION_TOKEN= yarn build` it builds `examples/cesium-guest-host/`
+  (portal-netgl's `core` bundled into `vendor/`: its dist's imports have no
+  extensions, so no CDN serves it to a browser as it is), serves the guest on
+  localhost and the example on 127.0.0.1, answers three's jsDelivr URLs from
+  node_modules, and runs `?mode=canvas` and `?mode=pass` (`--mode`): Earth's
+  pixels, the credits, the host's view matrix against the frame-end's, a still
+  camera posting nothing, frames corrected while the camera turns; `--out dir`
+  writes the frames.  About a minute.  `--build dir` only writes the example
+  (the Cesium guest workflow deploys it).  The API's fields are checked by
+  `js/cesium-guest/protocol.test.js` against the doc's `<!-- fields: Type -->`
+  tables, `protocol.d.ts` and what guest.js and `applyView` read: a new view
+  field, status field, URL parameter or GUEST_VERSION fails it until all three
+  have it (a version's row in the doc's versions table).
 - **Late frames by Cesium's depth: `yarn cesium-guest-late`**
   ([design/CesiumGuest.md, late frames measured](design/CesiumGuest.md#phase-2-late-frames-corrected)).
   On the guest page only, the tiles frozen: each `--moves` (`yaw:5`,

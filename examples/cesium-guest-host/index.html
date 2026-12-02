@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cesium guest host</title>
+  <meta name="robots" content="noindex">
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #ccc; font: 12px sans-serif; }
+    canvas { display: block; }
+    #status { position: fixed; left: 8px; top: 8px; opacity: 0.8; }
+    #credits { position: fixed; right: 8px; bottom: 6px; max-width: 60%; text-align: right; opacity: 0.8; }
+    #credits > * { margin-left: 8px; }
+    #credits a { color: #ccc; }
+    #credits img { height: 16px; vertical-align: middle; }
+  </style>
+  <!-- three from jsDelivr; portal-netgl's `core` entry bundled beside this
+       page (vendor/, made by tools/cesium-guest/example.mjs --build), since
+       its dist's imports name no extensions and a browser can't load it as
+       it is.  A host with a bundler imports both from npm instead. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+        "@pablo-mayrgundter/portal-netgl/core": "./vendor/portal-netgl-core-0.7.1.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="status">loading the guest</div>
+  <div id="credits"></div>
+  <script type="module" src="host.js"></script>
+</body>
+</html>
