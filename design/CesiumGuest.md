@@ -449,6 +449,16 @@ portal-netgl 0.6.6, the overlap; the same view, 2026-10-27):
   shorter than that can read a little under 0.  On SwiftShader, cross-site:
   a trip of 10.8 ms was 3.3 in, 7.6 the guest's frame, and −0.15 back (the
   batch, posted at the frame's end, is in by the time its frame-end is).
+- **Packed batches (wire 3; portal-netgl 0.7.0, 2026-12-02).**  On the M2
+  at 377 m over Australia a frame's batch, about 3,200 calls for 247 draws,
+  cost 5.4 ms in the guest's `postMessage` (`postMs`) and 6.1 ms on the way
+  back (`backMs`), out of a 27 ms trip: structured clone walking thousands
+  of call objects on each side.  Wire 3 packs the batch into one buffer,
+  transferred, with strings interned across frames (portal-netgl DESIGN.md,
+  *Packed batches*): headless, cross-site, the guest's post fell from 3.7 to
+  0.4 ms and the host's deserialisation from 2.4 to under 0.1.
+  `GuestPages` asks for 3 (`?cesiumWire=2` holds it at 2, to compare); a
+  guest page on 0.6 agrees on 2 by itself.  Not yet measured on the M2.
 - **Split further (#312, #313; 2026-12-01).**  `cesiumMs` is the guest's
   frame from the view in to the day frame's `postRender`: Cesium's render,
   with the calls' recording (each call is encoded as Cesium makes it).
