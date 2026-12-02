@@ -188,16 +188,17 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
  *   {position, direction, up}: the camera in the body's ECEF frame, metres,
  *     the position on the same ray as over the host's sphere and at the same
  *     height over Cesium's ellipsoid (frames.ellipsoidCameraPosition);
- *   far, fov: Cesium's far plane (m) and its fov (rad, across the wider
- *     side; frames.cesiumFov);
+ *   far, fov: Cesium's far plane (m; DEFAULT_FAR if none) and its fov
+ *     (rad, across the wider side; frames.cesiumFov);
  *   size: [w, h], the frame's CSS pixels;
- *   detail: the screen-space error's scale (detail.js);
+ *   detail: the screen-space error's scale (detail.js), 1 if none;
  *   fovyRad, heightM: the host's vertical fov and the camera's height over
  *     the sphere;
  *   sunDirection: the direction the Sun's light travels, ECEF;
  *   month: 1-12, and monthBlend: {a, b, w}, the two months the date falls
  *     between and the share of b (monthly.js monthBlendOfJulianDay); a host
- *     that sends no blend has the month alone;
+ *     that sends no blend has the month alone, and one that sends no month
+ *     the widget's first (createWidget's `month`);
  *   earthshine: {level, direction} for the Moon's shader, or null;
  *   nearShare: the near plane's share of the camera's height over the
  *     highest ground (applyNear), from a guest page's host; none for
@@ -227,18 +228,21 @@ export function applyView(body, view) {
   Cartesian3.fromArray(view.direction, 0, cesiumCamera.direction)
   Cartesian3.fromArray(view.up, 0, cesiumCamera.up)
   Cartesian3.cross(cesiumCamera.direction, cesiumCamera.up, cesiumCamera.right)
-  cesiumCamera.frustum.far = view.far
+  // far, detail and month have defaults for a host that isn't celestiary
+  // (design/CesiumGuestAPI.md); celestiary sends all three.
+  cesiumCamera.frustum.far = view.far ?? DEFAULT_FAR
   cesiumCamera.frustum.fov = view.fov
   applyNear(body, config, view.nearShare, view.nearCap ?? view.nearShare)
   if (widget.scene.globe) {
-    widget.scene.globe.maximumScreenSpaceError = GLOBE_SCREEN_SPACE_ERROR * view.detail
+    widget.scene.globe.maximumScreenSpaceError = GLOBE_SCREEN_SPACE_ERROR * (view.detail ?? 1)
   }
   if (body.tileset) {
-    body.tileset.maximumScreenSpaceError = TILE_SCREEN_SPACE_ERROR * view.detail
+    body.tileset.maximumScreenSpaceError = TILE_SCREEN_SPACE_ERROR * (view.detail ?? 1)
   }
   requestIon(body, body.name, view.fovyRad, height)
   if (body.season) {
-    updateSeason(body, config, view.monthBlend ?? {a: view.month, b: view.month, w: 0})
+    const month = view.month ?? body.month
+    updateSeason(body, config, view.monthBlend ?? {a: month, b: month, w: 0})
   }
   widget.scene.light.direction = new Cesium.Cartesian3(...view.sunDirection)
   if (view.earthshine && body.customShader) {

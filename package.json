@@ -16,7 +16,7 @@
     "build": "yarn clean && cp -r public/* js/shaders docs/ && node esbuild/build.js",
     "bundle-check": "node esbuild/check.js",
     "clean": "rm -rf docs ; cp -r public docs",
-    "lint": "yarn eslint js",
+    "lint": "yarn eslint js examples",
     "prepare": "git config core.hooksPath hooks",
     "postinstall": "patch-package",
     "precommit": "node tools/test/precommit.mjs",
@@ -40,6 +40,7 @@
     "sky-host": "node tools/sky/serve.mjs",
     "cesium-guest-check": "node tools/cesium-guest/check.mjs",
     "cesium-guest-late": "node tools/cesium-guest/late.mjs",
+    "cesium-guest-example": "node tools/cesium-guest/example.mjs",
     "changelog:draft": "node tools/changelog/draft.mjs",
     "posts": "node tools/posts/posts.mjs"
   },

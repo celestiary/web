@@ -18,6 +18,12 @@ doesn't answer in 45 s, falls back to it (below, "The default").*
   of celestiary's reaching into Cesium;
 - lockstep first (A, below); reprojection later.
 
+**For a host other than celestiary** (2026-12-02): the page's contract, its
+URL parameters, messages, frames, colour, depth and versions, with types and
+a standalone three.js host, is [CesiumGuestAPI.md](CesiumGuestAPI.md), and
+`v<GUEST_VERSION>/` on cesium-portal's Pages is the copy to pin (Hosting,
+below).
+
 ## What and why
 
 Today Cesium runs in celestiary's own page, against a shadow context, and
@@ -210,6 +216,12 @@ CI deploys to its `gh-pages`:
   access there.  Without the secret it deploys nothing.
 - main goes to the root: `https://pablo-mayrgundter.github.io/cesium-portal/cesium-guest.html`,
   the default for `?cesium=iframe`.
+- main goes to `v<GUEST_VERSION>/` too (origins.js), for hosts outside
+  celestiary ([CesiumGuestAPI.md](CesiumGuestAPI.md#the-page-and-its-url)):
+  main's latest while main speaks that protocol, left as it is after.  The
+  root's deploy excludes `/v[0-9]*/` from its clean-up, and fails if its own
+  folder ever has one.  The protocol's types and the example host go beside
+  each copy (`cesium-guest-protocol.d.ts`, `example-host/`).
 - A PR goes to `pr-preview/pr-<n>/`, removed when it closes.  A celestiary
   preview loads its PR's guest with
   `?cesium=iframe&cesiumGuest=https://pablo-mayrgundter.github.io/cesium-portal/pr-preview/pr-<n>/`.
