@@ -155,6 +155,10 @@ export default class CesiumLayers {
     // (portal-netgl's host reprojection, named targets: GuestPages);
     // ?cesiumReproject=0 draws it as it was, to compare.
     this.guestReproject = new URLSearchParams(search).get('cesiumReproject') !== '0'
+    // The share of the height over the highest ground that the page's own
+    // Cesium's near plane is capped at (cesiumBody.js applyNear), as a guest
+    // page's is (GuestPages.nearShare's default): ?cesiumNear=0 for none.
+    this.pageNearCap = new URLSearchParams(search).get('cesiumNear') === '0' ? 0 : PAGE_NEAR_CAP
     // The guest pages' (GuestPages, loaded with the first): null without.
     this.guests = null
     // ?nyc=1 is put in the store on the first frame with one (it isn't set
@@ -1211,6 +1215,8 @@ export default class CesiumLayers {
    */
   _setCesiumView(name, body, node) {
     const view = this._viewOf(name, node)
+    // The page's own Cesium's near capped as a guest page's (applyNear).
+    view.nearCap = this.pageNearCap
     applyView(body, view)
     if (name === 'earth') {
       this._updateNewYork(body, view.position)
@@ -2131,6 +2137,8 @@ const GUEST_WAIT_MS = 30
 // large for float32): 100 ms, the wait before the correction, since a frame
 // drawn where it was shows the shell's edge uncovered near the ground.
 const GUEST_WAIT_UNCORRECTED_MS = 100
+// The page's own Cesium's near cap (pageNearCap): guestPages.js NEAR_SHARE.
+const PAGE_NEAR_CAP = 0.02
 // Smallest on-screen radius, in pixels, at which a body is drawn by Cesium:
 // under a few pixels across, celestiary's own mesh shows the same.
 const MIN_PIXEL_RADIUS = 2

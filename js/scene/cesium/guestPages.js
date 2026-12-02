@@ -966,17 +966,22 @@ export function guestNear(param) {
 
 
 // The near plane's share of the camera's height over the highest ground
-// (GuestPages.nearShare).  Log depth discards what's nearer
+// (GuestPages.nearShare), floor and cap.  Log depth discards what's nearer
 // than the near plane (czm_writeLogDepth), and a late frame corrected to a
 // camera that came down since has its ground nearer than when drawn: at a
 // half, a frame drawn at 80 km composed at 40 km lost a fifth of its ground
-// (design/CesiumGuest.md, "Zooming out and back").  A tenth keeps a frame
-// whole to a camera come down to a seventh of its height (a point of the
+// (design/CesiumGuest.md, "Zooming out and back").  A share s keeps a frame
+// whole to a camera come down to about 0.7 s of its height (a point of the
 // ground at a distance d is at least d cos θ along the view axis, θ its angle
 // off it, under 45° at the corners of a 45° field overscanned on 16:10), and
-// a correction's largest entry, about the move over twice the near plane,
-// is 5 × (the heights' ratio − 1).
-const NEAR_SHARE = 0.1
+// a correction's largest entry, about the move over twice the near plane, is
+// (the heights' ratio − 1) / (2 s).  A tenth (a seventh, 5 × the ratio) left
+// holes on the M2 when frames never waited and a fast zoom outran them; a
+// fiftieth keeps a frame whole to a 35th of its height (25 × the ratio): a
+// dive at ×1.6 a frame with frames 10 old, 3 holes at a tenth and none, the
+// depth's error at most 7e-3 against 3e-3 (design/CesiumGuest.md, "A hole
+// round the point below").
+const NEAR_SHARE = 0.02
 
 
 // The overscan when frames never wait (GuestPages.overscan): a field whose

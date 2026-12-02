@@ -202,6 +202,8 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
  *   nearShare: the near plane's share of the camera's height over the
  *     highest ground (applyNear), from a guest page's host; none for
  *     Cesium's own near
+ *   nearCap: the share Cesium's own fit of its near plane is capped at, if
+ *     not nearShare (the page's own Cesium: CesiumLayers.pageNearCap)
  */
 export function applyView(body, view) {
   const {Cesium, widget, container} = body
@@ -227,7 +229,7 @@ export function applyView(body, view) {
   Cartesian3.cross(cesiumCamera.direction, cesiumCamera.up, cesiumCamera.right)
   cesiumCamera.frustum.far = view.far
   cesiumCamera.frustum.fov = view.fov
-  applyNear(body, config, view.nearShare)
+  applyNear(body, config, view.nearShare, view.nearCap ?? view.nearShare)
   if (widget.scene.globe) {
     widget.scene.globe.maximumScreenSpaceError = GLOBE_SCREEN_SPACE_ERROR * view.detail
   }
@@ -260,27 +262,43 @@ export function applyView(body, view) {
  * nearer than the camera's height over the highest ground (groundTop), and
  * the share is small enough that a frame corrected to a camera come down
  * since keeps its ground in front of the plane (log depth discards what's
- * nearer: czm_writeLogDepth); Cesium still takes a nearer near from what it
- * draws, and log depth's precision only gains.  Back to Cesium's own
- * otherwise.
+ * nearer: czm_writeLogDepth).  The near Cesium fits to what it draws is
+ * capped at the same (`scene.maximumNearDistance`, our Cesium patch): that
+ * fit was only clamped up to the camera's near, and from high up it was far
+ * over the share (0.43 of the height at 2,670 km), so a frame corrected to a
+ * camera come down since lost its ground round the point below, a hole
+ * (design/CesiumGuest.md, "A hole round the point below").  The page's own
+ * Cesium takes the cap alone (`capShare`, CesiumLayers.pageNearCap): its
+ * frames are never late, and capped as the guest's its frames match the
+ * guest's on time, pixel for pixel, where uncapped two pixels of the orbit
+ * check differed.  Back to Cesium's own, uncapped, otherwise.
  *
  * @param {object} body
  * @param {object} config Its CESIUM_BODIES entry
  * @param {?number} share Of the height over the highest ground; none for
  *   Cesium's own near
+ * @param {?number} [capShare] The cap's share, if not `share`'s; none for
+ *   no cap
  */
-export function applyNear(body, config, share) {
+export function applyNear(body, config, share, capShare = share) {
   const {scene} = body.widget
   const frustum = scene.camera.frustum
   body.cesiumNear ??= frustum.near
   let near = body.cesiumNear
-  if (share > 0 && Number.isFinite(config?.terrainTopM)) {
-    const height = scene.camera.positionCartographic?.height
-    if (Number.isFinite(height)) {
-      near = Math.max(near, share * (height - groundTop(scene, config.terrainTopM)))
+  let cap = Infinity
+  const height = scene.camera.positionCartographic?.height
+  if (Number.isFinite(config?.terrainTopM) && Number.isFinite(height)) {
+    const over = height - groundTop(scene, config.terrainTopM)
+    if (share > 0) {
+      near = Math.max(near, share * over)
+    }
+    if (capShare > 0) {
+      cap = Math.max(body.cesiumNear, capShare * over)
     }
   }
   frustum.near = near
+  // Our Cesium patch (CESIUM.md, "Patching Cesium"); unpatched, a no-op.
+  scene.maximumNearDistance = cap
 }
 
 
@@ -288,11 +306,11 @@ export function applyNear(body, config, share) {
  * The highest ground a globe drew in its last frame, from its tiles' bounds
  * (private reads, as tilesDrawable's), never over the body's highest: low
  * down, under the body's highest ground, the near plane can still rise over
- * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 240 m at a tenth), and
+ * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 48 m at a fiftieth), and
  * past 0.5 m, where Cesium's far plane (DEFAULT_FAR at most, 5e8 m) over its
  * near is under its 1e9 for one frustum.  A tile that comes into view with
  * higher ground, or a tower on it (New York's), would have to reach most of
- * the way up to the camera to cross the plane at a tenth.  The body's highest
+ * the way up to the camera to cross the plane at a fiftieth.  The body's highest
  * for a tileset (the Moon, Mars), or before a globe has drawn.
  *
  * @param {object} scene Cesium's

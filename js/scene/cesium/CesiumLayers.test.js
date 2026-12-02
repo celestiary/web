@@ -876,14 +876,14 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     it('raises the guest\'s near plane by default, waiting or not, and not without the correction', () => {
       const {L, node, posted} = overscanSetup()
       L.guestWaitMs = 30
-      expect(L.guests.nearShare()).toBe(0.1)
+      expect(L.guests.nearShare()).toBe(0.02)
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[0].view.nearShare).toBe(0.1)
+      expect(posted[0].view.nearShare).toBe(0.02)
       L.guestWaitMs = 0
-      expect(L.guests.nearShare()).toBe(0.1)
+      expect(L.guests.nearShare()).toBe(0.02)
       L.bodies.earth.waiting = null
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[1].view.nearShare).toBe(0.1)
+      expect(posted[1].view.nearShare).toBe(0.02)
       L.guests.nearParam = 0
       expect(L.guests.nearShare()).toBe(0)
       L.bodies.earth.waiting = null
@@ -1174,6 +1174,27 @@ describe('applyNear', () => {
     expect(body.widget.scene.camera.frustum.near).toBe(29100)
     applyNear(body, earth, null)
     expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+  })
+
+  it('caps the near Cesium fits to what it draws at the same share, and lifts the cap with it', () => {
+    const body = bodyAt(3.25e6)
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.maximumNearDistance).toBe(324100)
+    applyNear(body, earth, null)
+    expect(body.widget.scene.maximumNearDistance).toBe(Infinity)
+    // Under the highest ground: Cesium's own near, and the cap at it.
+    const low = bodyAt(377)
+    applyNear(low, earth, 0.1)
+    expect(low.widget.scene.maximumNearDistance).toBe(0.1)
+  })
+
+  it('caps without raising, for the page\'s own Cesium', () => {
+    const body = bodyAt(3.25e6)
+    applyNear(body, earth, null, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+    expect(body.widget.scene.maximumNearDistance).toBe(324100)
+    applyNear(body, earth, null, 0)
+    expect(body.widget.scene.maximumNearDistance).toBe(Infinity)
   })
 
   it('takes the highest ground the globe drew, under the body\'s highest', () => {

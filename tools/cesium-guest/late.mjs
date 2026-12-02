@@ -35,12 +35,16 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  *   (no ion here, so the ground is the ellipsoid), and the share of the
  *   ground with no depth (uncovered).  Whether each frame drained a new
  *   guest frame or re-ran the last, corrected.
- * - **zoom** (`--zoom km`): `?cesiumWait=0`, from the view (`--view
- *   earth-zoom`, the M2's) the camera dollied straight out through the app's
- *   wheel path (ThreeUi._applyAsymptoticZoom), its height times
+ * - **zoom** (`--zoom km[,km...]`): `?cesiumWait=0` (`--wait ms`, or
+ *   `--wait default` for the app's 30 and 100 ms), from the view (`--view
+ *   earth-zoom`, the M2's) the camera dollied straight in or out through the
+ *   app's wheel path (ThreeUi._applyAsymptoticZoom), its height times
  *   `--zoom-rate` a frame (1.25: 377 m to 300 km and back in 60 frames, a
- *   second at 60 fps), to `km` and back down, then `--hold` frames still;
- *   the clock running or paused (`--clock run|pause`), the tiles streaming.
+ *   second at 60 fps), to each height in turn and back to the start, then
+ *   `--hold` frames still (`--view earth-night-high --zoom 300` dives from
+ *   2,670 km over the night side to 300 km and back, the M2's hole;
+ *   `--zoom 300,4000,300` shakes); the clock running or paused (`--clock
+ *   run|pause`), the tiles streaming.
  *   Per frame: the guest frame it showed (new or re-run), its age in frames
  *   and the height it was drawn for, how it was composed (on time,
  *   corrected, refused, uncorrectable, rescaled: GuestPages._correction),
@@ -49,7 +53,11 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  *   exact depth when the frame has one frustum, and for every frame by
  *   coverage (_cesiumRT's alpha against the ellipsoid's: the share of ground
  *   uncovered, the share drawn over sky, and the limb's offset in pixels);
- *   and the guest's own frusta by height.  `--post-every n` posts a view at
+ *   and the guest's own frusta by height; and the hole a frame drawn
+ *   higher leaves round the point below once the camera is nearer its
+ *   ground than the frame's near plane (the frame's near, the ground nearer
+ *   than it, and how much of that Cesium's frame lacks: design/CesiumGuest.md,
+ *   "A hole round the point below").  `--post-every n` posts a view at
  *   most every n frames, for guest frames as old as on a slower host;
  *   `--near s` is `?cesiumNear=s` (GuestPages.nearShare; 0 for Cesium's
  *   own near); `--unbounded` adds an external renderer with no bounds to the
@@ -66,7 +74,8 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  * Usage: yarn cesium-guest-late [--view earth-377m|earth-3km|earth-12km]
  *                               [--moves yaw:2,fwd:200,yawfwd:3:500,...]
  *                               [--live deg] [--live-fwd m] [--frames n]
- *                               [--zoom km] [--zoom-rate f] [--clock run|pause]
+ *                               [--zoom km[,km...]] [--zoom-rate f] [--wait ms|default]
+ *                               [--clock run|pause]
  *                               [--post-every n] [--hold n] [--near s] [--unbounded]
  *                               [--fine f] [--overscan k] [--viewport WxH]
  *                               [--out file.json] [--docs dir] [--chromium path]
@@ -75,7 +84,8 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  * `yawfwd:deg:m`.  It exits non-zero if a corrected frame's median error is
  * over 1e-3, or not under the uncorrected one's, or a live frame's over 2e-3
  * (the ellipsoid's tessellation leaves ~5e-4), or more than a tenth of a
- * zoom's frames were drawn where they had been (refused or uncorrectable).
+ * zoom's frames were drawn where they had been (refused or uncorrectable),
+ * or a zoom's frame lost more than 1% of its ground to its near plane.
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -86,11 +96,15 @@ const VIEWS = {
   'earth-12km': '#sun/earth@25,-88,12km;t=2066.4167jd;cq=-0.3707,-0.4287,-0.0058,0.8239;fov=45deg;s=alpoU',
   // The M2's zoom out of the atmosphere and back (design/CesiumGuest.md).
   'earth-zoom': '#sun/earth@-26.3439,133.7373,377m;t=9830.731059jd;cq=0.1768,-0.3984,0.8294,0.3494;fov=45deg;s=alpoGLF',
+  // The M2's hole: Earth's night side from 2,670 km, zoomed in and out fast
+  // (design/CesiumGuest.md, "A hole round the point below").
+  'earth-night-high': '#sun/earth@24.2273,75.1215,2.670829Mm;t=9832.290091jd;cq=-0.0138,0.9886,0.0146,0.1489;fov=45deg;s=alpoGiF',
 }
 const DEFAULT_MOVES = 'yaw:2,yaw:5,yaw:10,fwd:50,fwd:200,fwd:1000,right:200,up:100,yawfwd:3:500'
 const HELD_LIMIT = 1e-3
 const LIVE_LIMIT = 2e-3
 const ZOOM_STALE_SHARE = 0.1
+const ZOOM_HOLE_SHARE = 0.01
 
 
 /**
@@ -99,16 +113,20 @@ const ZOOM_STALE_SHARE = 0.1
  */
 function parseArgs(argv) {
   const opts = {view: 'earth-377m', moves: DEFAULT_MOVES, live: 0, liveFwd: 0, frames: 20, fine: 1, overscan: null,
-    zoom: 0, zoomRate: 1.25, clock: 'run', postEvery: 1, hold: 10, near: null, unbounded: false,
+    zoom: null, zoomRate: 1.25, clock: 'run', postEvery: 1, hold: 10, near: null, unbounded: false, wait: 0,
     viewport: [480, 300], out: null, docs: path.join(HERE, '..', '..', 'docs'),
     chromium: fs.existsSync(MACHINE_CHROMIUM) ? MACHINE_CHROMIUM : null}
   const keys = {'--view': 'view', '--moves': 'moves', '--out': 'out', '--docs': 'docs', '--chromium': 'chromium',
     '--clock': 'clock'}
   const numbers = {'--live': 'live', '--live-fwd': 'liveFwd', '--frames': 'frames', '--fine': 'fine', '--overscan': 'overscan',
-    '--zoom': 'zoom', '--zoom-rate': 'zoomRate', '--post-every': 'postEvery', '--hold': 'hold', '--near': 'near'}
+    '--zoom-rate': 'zoomRate', '--post-every': 'postEvery', '--hold': 'hold', '--near': 'near'}
   for (let i = 0; i < argv.length; i += 2) {
     const [key, value] = [argv[i], argv[i + 1]]
-    if (key === '--unbounded') {
+    if (key === '--zoom') {
+      opts.zoom = value.split(',').map((km) => Number(km) * 1000)
+    } else if (key === '--wait') {
+      opts.wait = value === 'default' ? 'default' : Number(value)
+    } else if (key === '--unbounded') {
       opts.unbounded = true
       i--
     } else if (keys[key]) {
@@ -476,11 +494,12 @@ async function liveRun({deg, fwd, n}) {
 
 
 /**
- * In the page: the zoom run (the header).  The camera dollied straight out
- * from where it is, its height times `rate` a frame, through the app's own
- * wheel path (ThreeUi._applyAsymptoticZoom: the step's factor on the
- * height, and the near plane), to `topM`, and back down at the same rate to
- * where it started, then `hold` frames still.  Per frame: the height, which
+ * In the page: the zoom run (the header).  The camera dollied straight in
+ * or out from where it is, its height times `rate` a frame, through the
+ * app's own wheel path (ThreeUi._applyAsymptoticZoom: the step's factor on
+ * the height, and the near plane), to each height of `topM` in turn, and
+ * back at the same rate to where it started, then `hold` frames still.
+ * Per frame: the height, which
  * guest frame it showed (new or re-run), its age in frames and the height it
  * was drawn for, how it was composed (GuestPages._correction's kinds), and
  * how far Cesium's ground in the composed frame is from the ellipsoid's at
@@ -488,19 +507,26 @@ async function liveRun({deg, fwd, n}) {
  * atmosphere: by Cesium's exact depth where the frame has it (one frustum),
  * and for every frame by its coverage (_cesiumRT's alpha against the
  * ellipsoid's), the share of the frame where they disagree, and the limb's
- * offset in pixels, column by column.
+ * offset in pixels, column by column; and the hole: the shown frame's near
+ * plane (from its frame-end's projection), the ellipsoid's nearest ground
+ * along this camera's axis, the share of the ground nearer than that near
+ * plane (which log depth discards in a frame corrected to this camera) and
+ * the share of that with no ground in Cesium's frame.
  *
- * @param {{topM: number, rate: number, clock: string, postEvery: number, hold: number}} args
+ * @param {{topM: Array<number>, rate: number, clock: string, postEvery: number, hold: number,
+ *   wait: (number|string)}} args
  * @returns {Promise<object>}
  */
-async function zoomRun({topM, rate, clock, postEvery, hold}) {
+async function zoomRun({topM, rate, clock, postEvery, hold, wait}) {
   const {L, body, draw, readDepth} = window.lateKit
   const {ui} = window.c
   const cam = ui.camera
   window.c.time.isPaused = clock !== 'run'
   window.c.shared.targets.tween = null
-  L.guestWaitMs = 0
-  L.guestWaitUncorrectedMs = 0
+  // The app's waits (CesiumLayers GUEST_WAIT_MS, GUEST_WAIT_UNCORRECTED_MS)
+  // for 'default'; otherwise one wait for both, 0 never waiting.
+  L.guestWaitMs = wait === 'default' ? 30 : wait
+  L.guestWaitUncorrectedMs = wait === 'default' ? 100 : wait
   const radii = [6378137, 6378137, 6356752.314245179]
   const inv = radii.map((q) => 1 / (q * q))
   // Where each pixel's ray meets the ellipsoid, along the view axis, from
@@ -544,15 +570,24 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
   const startH = body.heightM
   const groundR = distOf() - startH
   const heightOf = () => distOf() - groundR
-  let phase = 'up'
+  // To each of the heights in turn (out, or in under the last), then back
+  // to the start, within a step of it.
+  const legs = []
+  let from = startH
+  for (const to of topM) {
+    legs.push(to > from ? ['up', (h) => h >= to] : ['down', (h) => h <= to])
+    from = to
+  }
+  legs.push(startH > from ? ['up', (h) => h >= startH / rate] : ['down', (h) => h <= startH * rate])
+  let leg = 0
+  let phase = legs[0][0]
   let still = 0
   const keep = ui._keepAboveGround.bind(ui)
   ui._keepAboveGround = () => {
     const h = heightOf()
-    if (phase === 'up' && h >= topM) {
-      phase = 'down'
-    } else if (phase === 'down' && h <= startH * rate) {
-      phase = 'hold'
+    if (phase !== 'hold' && legs[leg][1](h)) {
+      leg++
+      phase = legs[leg]?.[0] ?? 'hold'
     }
     if (phase !== 'hold') {
       // A wheel step: the distance scaled, then remapped onto the height.
@@ -592,12 +627,19 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
     const out = correction(netgl, b, viewId, end)
     const kind = (b.corrected ?? 0) > n[0] ? 'corrected' : (b.uncorrectable ?? 0) > n[1] ? 'uncorrectable' :
       (b.refused ?? 0) > n[2] ? 'refused' : 'onTime'
-    kinds.push({viewId, kind, rescaled: Boolean(out) && kind !== 'corrected', frusta: end.viewMatrix ? 1 : 'several'})
+    // The near plane the frame was drawn with, from its projection
+    // (column-major: p10 = -(f+n)/(f-n), p14 = -2fn/(f-n)).
+    const p = end.projectionMatrix
+    const near = p ? p[14] / (p[10] - 1) : null
+    kinds.push({viewId, kind, rescaled: Boolean(out) && kind !== 'corrected', frusta: end.viewMatrix ? 1 : 'several',
+      near, lights: end.part === 'emission' || end.part === 'lights'})
     return out
   }
   const rows = []
   let shown = null
   let last = null
+  // The near plane of the frame shown (a re-run's is the last drained's).
+  let lastNear = null
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('no frames')), 900000)
@@ -613,10 +655,13 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
         }
         const at = posted.get(shown)
         const h = heightOf()
-        const kind = kinds.at(-1) ?? null
+        const kind = kinds.filter((x) => !x.lights).at(-1) ?? kinds.at(-1) ?? null
+        if (kind?.near !== undefined) {
+          lastNear = kind.near
+        }
         const row = {k, phase, h: Math.round(h), fresh, view: shown, age: at ? k - at.k : null,
           drawnH: at ? Math.round(at.h) : null, kind: kind?.kind ?? null, rescaled: kind?.rescaled ?? null,
-          frusta: kind?.frusta ?? null}
+          frusta: kind?.frusta ?? null, near: lastNear === null ? null : Math.round(lastNear)}
         const a = readAlpha()
         const want = ellipsoid(a.w, a.h)
         const depth = readDepth()
@@ -634,6 +679,12 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
         let ground = 0
         let uncovered = 0
         let over = 0
+        // The hole: the ground nearer the camera (along its axis) than the
+        // shown frame's near plane, which log depth discards
+        // (czm_writeLogDepth: the corrected w against the frame's near).
+        let nearest = Infinity
+        let inside = 0
+        let holeIn = 0
         const limb = []
         // Where the uncovered ground is: ten bands, the frame's bottom first.
         const bands = new Array(10).fill(0)
@@ -648,6 +699,13 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
             nHave += isHave ? 1 : 0
             ground += isWant ? 1 : 0
             uncovered += isWant && !isHave ? 1 : 0
+            if (isWant) {
+              nearest = Math.min(nearest, want[i])
+              if (lastNear !== null && want[i] < lastNear) {
+                inside++
+                holeIn += isHave ? 0 : 1
+              }
+            }
             bands[Math.floor(y * 10 / a.h)] += isWant && !isHave ? 1 : 0
             over += isHave && !isWant ? 1 : 0
           }
@@ -657,6 +715,12 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
         }
         limb.sort((p, q) => p - q)
         row.uncovered = +(uncovered / Math.max(1, ground)).toFixed(4)
+        row.nearestGround = Number.isFinite(nearest) ? Math.round(nearest) : null
+        // The ground under the shown frame's near: its share of the ground,
+        // the share of it uncovered, and the uncovered ground outside it.
+        row.underNear = +(inside / Math.max(1, ground)).toFixed(4)
+        row.holeIn = inside ? +(holeIn / inside).toFixed(3) : null
+        row.uncOutside = +((uncovered - holeIn) / Math.max(1, ground)).toFixed(4)
         row.over = +(over / (a.w * a.h)).toFixed(4)
         row.limbPx = limb.length ? limb[limb.length >> 1] : null
         row.uncBands = bands.map((n) => +(n / Math.max(1, ground)).toFixed(3))
@@ -675,7 +739,8 @@ async function zoomRun({topM, rate, clock, postEvery, hold}) {
     L.guests._correction = correction
     window.c.time.isPaused = true
   }
-  return {topM, rate, clock, postEvery, overscan: L.guests.overscan(), startH, rows, stats: L.guestStats()[0] ?? null}
+  return {topM, rate, clock, postEvery, wait, overscan: L.guests.overscan(), startH, rows,
+    stats: L.guestStats()[0] ?? null}
 }
 
 
@@ -708,7 +773,13 @@ function summarizeZoom(rows) {
     }]))
   }
   const band = (h) => (h < 1e4 ? '<10km' : h < 1e5 ? '10-100km' : '>100km')
+  const under = rows.filter((r) => r.underNear > 0)
   return {
+    // The hole: frames with ground nearer than the shown frame's near plane,
+    // and how much of it was gone.
+    hole: {frames: under.length, holes: rows.filter((r) => (r.holeIn ?? 0) > 0).length,
+      underNear: stat(under.map((r) => r.underNear)), holeIn: stat(under.map((r) => r.holeIn)),
+      nearOverDrawn: stat(rows.filter((r) => r.fresh && r.near && r.drawnH).map((r) => +(r.near / r.drawnH).toFixed(3)))},
     byKind: group((r) => `${r.kind ?? 'none'}${r.rescaled ? '+rescaled' : ''}${r.fresh ? '' : ' (re-run)'}`),
     byHeight: group((r) => band(r.h)),
     frustaByHeight: group((r) => `${band(r.h)} ${r.frusta ?? 'none'}`),
@@ -816,8 +887,8 @@ async function main() {
             log: scene.logarithmicDepthBuffer, near: scene.camera.frustum.near, far: scene.camera.frustum.far})
         })
       }, opts.unbounded)
-      report.zoom = await page.evaluate(zoomRun, {topM: opts.zoom * 1000, rate: opts.zoomRate, clock: opts.clock,
-        postEvery: opts.postEvery, hold: opts.hold})
+      report.zoom = await page.evaluate(zoomRun, {topM: opts.zoom, rate: opts.zoomRate, clock: opts.clock,
+        postEvery: opts.postEvery, hold: opts.hold, wait: opts.wait})
       report.zoom.summary = summarizeZoom(report.zoom.rows)
       const frusta = await guestFrame.evaluate(() => window.zoomFrusta)
       // The guest's frusta by height: how many, and the first one's near.
@@ -855,10 +926,15 @@ async function main() {
     if (zoomStale.length > ZOOM_STALE_SHARE * (report.zoom?.rows.length ?? 0)) {
       fails.push(`${zoomStale.length} of ${report.zoom.rows.length} zoom frames drawn where they had been`)
     }
+    const holes = (report.zoom?.rows ?? []).filter((r) => r.underNear * (r.holeIn ?? 0) > ZOOM_HOLE_SHARE)
+    if (holes.length) {
+      fails.push(`${holes.length} zoom frames lost their ground nearer than their near plane`)
+    }
     const rows = report.live?.rows.map((r) => `${r.fresh ? 'new' : 're'} ${r.median} ${r.uncovered}`)
     const zoomRows = report.zoom?.rows.map((r) => [r.k, r.phase, r.h, r.fresh ? 'new' : 're', `age ${r.age}`,
       `drawn ${r.drawnH}`, r.kind, r.rescaled ? 'rescaled' : '', r.frusta, `depth ${r.depthErr ?? '-'}`,
       `limb ${r.limbPx ?? '-'}px`, `unc ${r.uncovered}`, `over ${r.over}`,
+      `near ${r.near ?? '-'} nearest ${r.nearestGround ?? '-'} underNear ${r.underNear} holeIn ${r.holeIn ?? '-'}`,
       r.uncovered > 0.01 ? `bands ${r.uncBands.join('/')}` : ''].join(' '))
     const summary = {...report, live: report.live && {...report.live, rows},
       zoom: report.zoom && {...report.zoom, rows: zoomRows}}
