@@ -55,8 +55,11 @@ falls back to if its Cesium layer can't load.
   guest page logs when each stage was first reached (`[cesium guest] earth
   noHoles`, `drawable`, `tilesLoaded`, with the queues, requests and detail
   tiles then).  `?cesiumShow=loaded` waits for every tile, as before; so
-  does a guest page that sends no `noHoles`, and `?cesium=page` (its gate is in
-  the first load).  Tiles can't be fetched ahead of that:
+  does a guest page that sends no `noHoles`.  `?cesium=page` takes the same
+  gate, read from its own globe (`tilesDrawable(body, Infinity)`); before
+  2026-12-02 it waited for every tile, and on the M2 its layer came on only
+  fully detailed where the guest page's sharpened in place (the switches are
+  the guest pages' and don't reach it).  Tiles can't be fetched ahead of that:
   Cesium requests them from its render loop, for the view it renders.
 - Going active, the layer crossfades in over a second (`FADE_MS`):
   celestiary's surface is drawn again over Cesium's, fading out (on its

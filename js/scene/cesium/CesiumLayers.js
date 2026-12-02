@@ -59,6 +59,7 @@ import {
   requestIon,
   sampleGround,
   terrainHeight,
+  tilesDrawable,
   tilesReady,
 } from './cesiumBody.js'
 import {updateSeason} from './season.js'
@@ -271,10 +272,10 @@ export default class CesiumLayers {
       if (body.status !== 'ready') {
         continue
       }
-      // Swap celestiary's surface for Cesium's only once Cesium has tiles
-      // to draw; until then the body is empty, or only its atmosphere.
-      // Then crossfade (fadeOf).
-      if (!body.shown && (body.remote ? body.frames > 0 && body.drawable : tilesReady(body))) {
+      // Swap celestiary's surface for Cesium's only once nothing in view is
+      // a hole (tilesDrawable; CESIUM.md): before, the body is empty, or only
+      // its atmosphere.  Then crossfade (fadeOf); the rest sharpens in place.
+      if (!body.shown && (body.remote ? body.frames > 0 && body.drawable : tilesDrawable(body, Infinity))) {
         body.shown = true
         body.fadeStart = this._now
       }
