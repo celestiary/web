@@ -1,6 +1,32 @@
 {
   "entries": [
     {
+      "id": "2026-12-02-no-more-flicker-in-earth-s-air-when-you-zoom",
+      "date": "2026-12-02",
+      "headline": "No more flicker in Earth's air when you zoom fast",
+      "text": "Zooming quickly in and out of the atmosphere, or shaking the camera, could make Earth's air flicker for a frame, most of all on the night side: the ground's detailed layer sometimes arrived for where the camera had been a moment before. Its late frames now line up with the camera, at night too.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 410,
+          "url": "https://github.com/celestiary/web/pull/410"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": null,
+      "image": null,
+      "kind": "fix"
+    },
+    {
       "id": "2026-12-02-smoother-low-over-earth",
       "date": "2026-12-02",
       "headline": "Smoother low over Earth",
