@@ -34,7 +34,7 @@ export default class GuestPages {
     this.overscanParam = guestOverscan(params.get('cesiumOverscan'))
     // The guest's Cesium's near plane, as a share of the camera's height
     // over the highest ground (nearShare): ?cesiumNear=s, 0 for Cesium's
-    // own; null for the default.
+    // own; null for the default (NEAR_SHARE).
     this.nearParam = guestNear(params.get('cesiumNear'))
     // The frame scales of the views posted overscanned, by id (postViews,
     // _correction): the last OVERSCAN_VIEWS_N.
@@ -594,15 +594,18 @@ export default class GuestPages {
   /**
    * The guest's Cesium's near plane, as a share of the camera's height over
    * the body's highest ground (cesiumBody.js applyNear), or 0 for Cesium's
-   * own, 0.1 m at any height: ?cesiumNear, or NEAR_SHARE_NO_WAIT when
-   * frames never wait (?cesiumWait=0), where every frame is late.  A late
+   * own, 0.1 m at any height: ?cesiumNear, or NEAR_SHARE.  A late
    * frame's correction rebuilds its vertices from their clip coordinates,
    * whose depth carries a move to about float32 × distance / (2 near): with
    * Cesium's 0.1 m, zooming out of the atmosphere and back moved the camera
    * past that (refused) or, from high up, split Cesium's frame into several
    * frusta (uncorrectable), and the frame was drawn where it had been
-   * (design/CesiumGuest.md, "Zooming out and back").  0 without the
-   * correction.
+   * (design/CesiumGuest.md, "Zooming out and back").  First only when
+   * frames never wait (?cesiumWait=0), where every frame is late; then
+   * whenever a frame waits too (#409's follow-up), since a fast zoom or a
+   * shake outruns the wait, and its late frames were drawn where they had
+   * been there as well: the atmosphere, drawn at the camera over Cesium's
+   * depth, flickered.  0 without the correction.
    *
    * @returns {number} 0 or more
    */
@@ -610,7 +613,7 @@ export default class GuestPages {
     if (!this.layers.guestReproject) {
       return 0
     }
-    return this.nearParam ?? (this.layers.guestWaitMs === 0 ? NEAR_SHARE_NO_WAIT : 0)
+    return this.nearParam ?? NEAR_SHARE
   }
 
 
@@ -962,8 +965,8 @@ export function guestNear(param) {
 }
 
 
-// The near plane's share of the camera's height over the highest ground when
-// frames never wait (GuestPages.nearShare).  Log depth discards what's nearer
+// The near plane's share of the camera's height over the highest ground
+// (GuestPages.nearShare).  Log depth discards what's nearer
 // than the near plane (czm_writeLogDepth), and a late frame corrected to a
 // camera that came down since has its ground nearer than when drawn: at a
 // half, a frame drawn at 80 km composed at 40 km lost a fifth of its ground
@@ -973,7 +976,7 @@ export function guestNear(param) {
 // off it, under 45° at the corners of a 45° field overscanned on 16:10), and
 // a correction's largest entry, about the move over twice the near plane,
 // is 5 × (the heights' ratio − 1).
-const NEAR_SHARE_NO_WAIT = 0.1
+const NEAR_SHARE = 0.1
 
 
 // The overscan when frames never wait (GuestPages.overscan): a field whose

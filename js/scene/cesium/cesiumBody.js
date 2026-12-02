@@ -249,7 +249,7 @@ export function applyView(body, view) {
 /**
  * Cesium's near plane, raised to a share of the camera's height over the
  * body's highest ground (`terrainTopM`), when a view asks (`nearShare`;
- * GuestPages.nearShare, frames that never wait): Cesium's own is 0.1 m at any
+ * GuestPages.nearShare, a guest page's views): Cesium's own is 0.1 m at any
  * height, under log depth, since a coarse tile's bounds hold the camera.  A
  * late frame corrected to the camera (GuestPages._correction) rebuilds its
  * vertices' positions from their clip coordinates, and with a near of 0.1 m

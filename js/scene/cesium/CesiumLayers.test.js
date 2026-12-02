@@ -873,11 +873,12 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
       expect(L.guests.overscan()).toBe(1)
     })
 
-    it('raises the guest\'s near plane by default with ?cesiumWait=0 only, and not without the correction', () => {
+    it('raises the guest\'s near plane by default, waiting or not, and not without the correction', () => {
       const {L, node, posted} = overscanSetup()
-      expect(L.guests.nearShare()).toBe(0)
+      L.guestWaitMs = 30
+      expect(L.guests.nearShare()).toBe(0.1)
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[0].view.nearShare).toBe(null)
+      expect(posted[0].view.nearShare).toBe(0.1)
       L.guestWaitMs = 0
       expect(L.guests.nearShare()).toBe(0.1)
       L.bodies.earth.waiting = null
@@ -885,6 +886,9 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
       expect(posted[1].view.nearShare).toBe(0.1)
       L.guests.nearParam = 0
       expect(L.guests.nearShare()).toBe(0)
+      L.bodies.earth.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[2].view.nearShare).toBe(null)
       L.guests.nearParam = 0.25
       L.guestWaitMs = 30
       expect(L.guests.nearShare()).toBe(0.25)

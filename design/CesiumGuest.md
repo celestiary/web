@@ -904,8 +904,17 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   stale picture under clouds drawn for the camera.  Now the guest's
   Cesium's near is a tenth of the camera's height over the highest ground
   in view (`GuestPages.nearShare`, `cesiumBody.js` `applyNear`, `groundTop`:
-  the tiles' bounds, at most the body's `terrainTopM`), on by default with
-  `?cesiumWait=0` only (`?cesiumNear=s` sets the share, 0 for Cesium's own).
+  the tiles' bounds, at most the body's `terrainTopM`), on by default
+  (`?cesiumNear=s` sets the share, 0 for Cesium's own).  At first with
+  `?cesiumWait=0` only; then in the default waiting mode too, at the
+  maintainer's ask: a fast zoom or a shake outruns the wait there (30 ms for
+  a frame that can be corrected, 100 for one that can't), its late frames
+  were refused or of several frusta as well, and the atmosphere, drawn at
+  the camera over Cesium's depth, flickered (seen on Earth's night side,
+  where the split parts below added to it).  A frame on time is drawn as
+  it came, and the near changes only its depth's encoding:
+  `yarn cesium-guest-check` still finds no pixel different from the page's
+  own Cesium.
   A tenth, not more: log depth discards what's nearer than the plane, and
   a frame composed for a camera come down since has its ground nearer.
   Headless (480 × 300, the ellipsoid and the Blue Marble, tiles streaming,
