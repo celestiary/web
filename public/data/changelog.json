@@ -1,6 +1,32 @@
 {
   "entries": [
     {
+      "id": "2026-12-02-no-hole-in-earth-s-ground-when-you-zoom-fast",
+      "date": "2026-12-02",
+      "headline": "No hole in Earth's ground when you zoom fast from high up",
+      "text": "Zooming in and out quickly or shaking the camera high over Earth, most of all over the night side, could open a round hole in the ground below the camera for a moment, with the stars and the Sun's glare showing through it. The ground now stays whole.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 411,
+          "url": "https://github.com/celestiary/web/pull/411"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": null,
+      "image": null,
+      "kind": "fix"
+    },
+    {
       "id": "2026-12-02-no-more-flicker-in-earth-s-air-when-you-zoom",
       "date": "2026-12-02",
       "headline": "No more flicker in Earth's air when you zoom fast",

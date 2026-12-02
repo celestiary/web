@@ -39,6 +39,18 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### No hole in Earth's ground when you zoom fast from high up
+
+Zooming in and out quickly or shaking the camera high over Earth, most of all over the night side, could open a round hole in the
+ground below the camera for a moment, with the stars and the Sun's glare showing through it. The ground now stays whole.
+
+- Date: 2026-12-02
+- Kind: fix
+- PR: [#411](https://github.com/celestiary/web/pull/411)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: none
+
 ### No more flicker in Earth's air when you zoom fast
 
 Zooming quickly in and out of the atmosphere, or shaking the camera, could make Earth's air flicker for a frame, most of all on
