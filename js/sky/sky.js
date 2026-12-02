@@ -164,7 +164,7 @@ function start(origin) {
   const linearOut = new URLSearchParams(location.search).get('output') === 'linear'
   const hello = {...SKY_HELLO, contracts: {...SKY_HELLO.contracts, color: linearOut ? 'linear' : 'display'}}
   const meter = meteredTransport(parentTransport({hostOrigins: [origin]}))
-  const guest = makeNetGLGuestContext({transport: meter.transport, messageChannel: 'stream', wire: 2,
+  const guest = makeNetGLGuestContext({transport: meter.transport, messageChannel: 'stream', wire: 3,
     shadowDraws: metering})
   const renderer = new WebGLRenderer({context: guest.gl, canvas: guest.shadow.canvas, antialias: false})
   // Not the homepage, and no Cesium: the sky is celestiary's own.  And

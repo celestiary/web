@@ -21,7 +21,7 @@ import {
   PerspectiveCamera, Points, Scene, ShaderMaterial, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer,
 } from 'three'
 import {eciToEcf, gstime, json2satrec, propagate} from 'satellite.js'
-import {iframeTransport, makeNetGLHostReceiver} from '@pablo-mayrgundter/portal-netgl/core'
+import {iframeTransport, makeNetGLHostReceiver, makeNetGLUnpacker} from '@pablo-mayrgundter/portal-netgl/core'
 
 
 const q = new URLSearchParams(location.search)
@@ -153,12 +153,14 @@ const bufferBytes = (v) => {
   }
   return (Array.isArray(v) ? v : Object.values(v)).reduce((n, x) => n + bufferBytes(x), 0)
 }
-const item = (m) => {
+const item = (m, countBytes = true) => {
   if (typeof m?.name === 'string') {
     state.calls++
     state.byName[m.name] = (state.byName[m.name] ?? 0) + 1
     frameIn.calls++
-    frameIn.bytes += bufferBytes(m.args)
+    if (countBytes) {
+      frameIn.bytes += bufferBytes(m.args)
+    }
     if (m.name === 'clear' || m.name.startsWith('clearBuffer')) {
       state.clears++
     }
@@ -170,13 +172,20 @@ const item = (m) => {
     frameIn = {messages: 0, calls: 0, bytes: 0}
   }
 }
+const unpacker = makeNetGLUnpacker()
 const inspect = (m) => {
   if (!m || typeof m !== 'object') {
     return
   }
   frameIn.messages++
-  if (m.type === 'netgl:batch' && Array.isArray(m.batch)) {
-    m.batch.forEach(item)
+  if (m.type === 'netgl:packed') {
+    // Wire 3: the batch's items from its buffer, by a string table of this
+    // meter's own (it sees every batch, in order).  Its bytes are the
+    // buffers that cross, once; the calls' views into them aren't counted.
+    frameIn.bytes += bufferBytes([m.buf, ...(m.bufs ?? [])])
+    unpacker.unpack(m).forEach((i) => item(i, false))
+  } else if (m.type === 'netgl:batch' && Array.isArray(m.batch)) {
+    m.batch.forEach((i) => item(i))
   } else {
     item(m)
   }
