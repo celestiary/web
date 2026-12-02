@@ -115,9 +115,11 @@ export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && 
  * takes out (CESIUM.md, "The ground's light"); 6, Earth's sea ice on the
  * view's day (`view.seaIce`; seaIce.js), where before it had none; 7, the
  * id of its scene's depth texture in its status (`depthTexture`), for the
- * host's exact depth (GuestPages.depthOf).
+ * host's exact depth (GuestPages.depthOf); 8, a view's day frame says the
+ * lights' part follows (the frame-end's `continues`, portal-netgl 0.7.1), so
+ * the host drains the two together (GuestPages.afterDrain).
  */
-export const GUEST_VERSION = 7
+export const GUEST_VERSION = 8
 
 
 /**

@@ -873,11 +873,12 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
       expect(L.guests.overscan()).toBe(1)
     })
 
-    it('raises the guest\'s near plane by default with ?cesiumWait=0 only, and not without the correction', () => {
+    it('raises the guest\'s near plane by default, waiting or not, and not without the correction', () => {
       const {L, node, posted} = overscanSetup()
-      expect(L.guests.nearShare()).toBe(0)
+      L.guestWaitMs = 30
+      expect(L.guests.nearShare()).toBe(0.1)
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[0].view.nearShare).toBe(null)
+      expect(posted[0].view.nearShare).toBe(0.1)
       L.guestWaitMs = 0
       expect(L.guests.nearShare()).toBe(0.1)
       L.bodies.earth.waiting = null
@@ -885,6 +886,9 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
       expect(posted[1].view.nearShare).toBe(0.1)
       L.guests.nearParam = 0
       expect(L.guests.nearShare()).toBe(0)
+      L.bodies.earth.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[2].view.nearShare).toBe(null)
       L.guests.nearParam = 0.25
       L.guestWaitMs = 30
       expect(L.guests.nearShare()).toBe(0.25)
@@ -1034,7 +1038,30 @@ describe('a guest page\'s frame that can\'t run again', () => {
     L.guests.afterDrain(body, false, true)
     expect(copies).toHaveLength(2)
   })
-  it('with night lights, the day frame is kept, and drawn in a drain that had only the lights', () => {
+  it('with night lights, from a guest page that drains its parts together, only a frame that can\'t run again is kept', () => {
+    const L = new CesiumLayers({})
+    L.guests = new GuestPages(L)
+    const targets = {}
+    L._cesiumTarget = (key = '_cesiumRT') => (targets[key] ??= {key})
+    L._prepareLights = () => {}
+    L.guests._prepareLights = () => {}
+    const copies = []
+    L.guests._copy = (from, to) => copies.push(`${from.key}>${to.key}`)
+    const receiver = {canRerun: true, drainedViews: []}
+    const body = {name: 'earth', receiver, steps: {drawn: 0, inStep: 0}, postedLights: true, guestVersion: 8}
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 4, continues: true})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 4, part: 'emission'})
+    L.guests.afterDrain(body, true, false)
+    expect(copies).toEqual([])
+    receiver.canRerun = false
+    L.guests.beforeDrain(body, false)
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 5, continues: true})
+    L.guests._onPart(body, {type: 'netgl:frame-end', viewId: 5, part: 'emission'})
+    L.guests.afterDrain(body, true, false)
+    expect(copies).toEqual(['_cesiumRT>_keptRT_earth'])
+  })
+  it('with night lights, the day frame is kept, and drawn in a drain that had only the lights (a guest page before 8)', () => {
     const L = new CesiumLayers({})
     L.guests = new GuestPages(L)
     const targets = {}

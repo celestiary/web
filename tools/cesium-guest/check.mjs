@@ -232,6 +232,9 @@ async function runMode(browser, opts, mode, ports) {
     window.c.ui.layers.fadeOf = () => 1
   })
   if (NIGHT.has(opts.view)) {
+    // Earth and the Sun are in the scene a while after the layers are made.
+    await page.waitForFunction(() => window.c.scene?.objects?.earth && window.c.scene.objects.sun, null,
+        {timeout: 600000})
     await page.evaluate(toNightSide)
   }
   const city = opts.view === 'nyc'

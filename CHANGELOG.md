@@ -39,6 +39,19 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### No more flicker in Earth's air when you zoom fast
+
+Zooming quickly in and out of the atmosphere, or shaking the camera, could make Earth's air flicker for a frame, most of all on
+the night side: the ground's detailed layer sometimes arrived for where the camera had been a moment before. Its late frames now
+line up with the camera, at night too.
+
+- Date: 2026-12-02
+- Kind: fix
+- PR: [#410](https://github.com/celestiary/web/pull/410)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: none
+
 ### Smoother low over Earth
 
 Close to the ground, Earth's detailed terrain now hands each frame to celestiary in a fraction of the time: on an Apple M2 at

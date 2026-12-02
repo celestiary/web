@@ -904,8 +904,17 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   stale picture under clouds drawn for the camera.  Now the guest's
   Cesium's near is a tenth of the camera's height over the highest ground
   in view (`GuestPages.nearShare`, `cesiumBody.js` `applyNear`, `groundTop`:
-  the tiles' bounds, at most the body's `terrainTopM`), on by default with
-  `?cesiumWait=0` only (`?cesiumNear=s` sets the share, 0 for Cesium's own).
+  the tiles' bounds, at most the body's `terrainTopM`), on by default
+  (`?cesiumNear=s` sets the share, 0 for Cesium's own).  At first with
+  `?cesiumWait=0` only; then in the default waiting mode too, at the
+  maintainer's ask: a fast zoom or a shake outruns the wait there (30 ms for
+  a frame that can be corrected, 100 for one that can't), its late frames
+  were refused or of several frusta as well, and the atmosphere, drawn at
+  the camera over Cesium's depth, flickered (seen on Earth's night side,
+  where the split parts below added to it).  A frame on time is drawn as
+  it came, and the near changes only its depth's encoding:
+  `yarn cesium-guest-check` still finds no pixel different from the page's
+  own Cesium.
   A tenth, not more: log depth discards what's nearer than the plane, and
   a frame composed for a camera come down since has its ground nearer.
   Headless (480 × 300, the ellipsoid and the Blue Marble, tiles streaming,
@@ -940,19 +949,25 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   `PerspectiveFrustum` offsets; `_rescale` would need the offset), or the
   posted view's pose extrapolated by the lag, the correction taking up the
   difference.
-- **Not fixed: a night view never waiting.**  A view's day and lights parts
-  are two posts, the lights rendered between them, so with `?cesiumWait=0`
-  a frame can drain the day part alone and the next the lights alone.  The
-  receiver's last batch is then the lights part, and every frame until the
-  next view's day part re-runs it over the kept day picture (`afterDrain`),
+- **A night view never waiting: the parts drain together** (portal-netgl
+  0.7.1, GUEST_VERSION 8).  A view's day and lights parts are two
+  frame-ends, the lights rendered between them, so with `?cesiumWait=0` a
+  frame could drain the day part alone and the next the lights alone.  The
+  receiver's last batch was then the lights part, and every frame until the
+  next view's day part re-ran it over the kept day picture (`afterDrain`),
   composed for the pose of the drain that had it, not this frame's: the
-  ground stands still on screen and jumps at each new day part, as the
-  strip does.  The wait hides it (a held frame waits for the last part).
-  Not measured (no night lights here without GIBS through Node), and not
-  the M2's case (14:26 local time).  A fix is portal-netgl's: a guest that
-  posts a view's parts in one batch (an `endFrame` that doesn't flush), or
-  a receiver that re-runs the last batch of each part; or celestiary's, a
-  frame that waits only for a lights part whose day part is in.
+  ground stood still on screen and jumped at each new day part.  The wait
+  hid it (a held frame waits for the last part).  Now the day frame's
+  frame-end says the lights follow (`continues`), and portal-netgl's
+  receiver holds it until the lights' frame-end is in, then makes both
+  pending together: a drain takes the view's two parts or neither, and a
+  re-run re-runs both, each corrected to this frame's camera.  The hold is
+  the receiver's, so it doesn't rely on the two crossing in one message
+  (an `ImageBitmap` upload while tiles stream goes alone, between them).
+  From such a guest page the day picture is kept only for a frame that
+  can't run again; an older one's is kept while the view has lights, as
+  before.  Not measured here (no night lights headless without GIBS
+  through Node).
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
