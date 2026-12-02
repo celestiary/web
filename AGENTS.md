@@ -28,6 +28,7 @@ tried and dropped.
 | Cesium layers: Earth, Moon, Mars in place | [CESIUM.md](CESIUM.md): [architecture](CESIUM.md#architecture), [camera, light and ground](CESIUM.md#camera-and-light-coupling), [data](CESIUM.md#data), [atmospheres](CESIUM.md#atmospheres), [tiles and lighting](CESIUM.md#tiles-and-lighting-ion-3d-tiles), [parity check](CESIUM.md#parity-check), [follow-ups](CESIUM.md#follow-ups) |
 | Changing Cesium itself: the fork (celestiary/cesium), the patches in `patches/`, upstreaming | [CESIUM.md, patching Cesium](CESIUM.md#patching-cesium) |
 | Cesium on a page of its own, on the fork's Pages, as a cross-origin NetGL guest (the default since 2026-12-01; `?cesium=page` for the same page, the fallback): what crosses, lag, hosting | [design/CesiumGuest.md](design/CesiumGuest.md) |
+| New York as a peer guest beside Cesium, by Cesium's exact depth sampled in celestiary's context (proposed, #392; prototyped) | [design/NewYorkPeer.md](design/NewYorkPeer.md) |
 | Slop New York at Manhattan in Earth's Cesium layer (the layers control's *New York (3D city)*, `layers:nyc`, `?nyc=1`): the nested NetGL chain, Cesium's external renderers, the city's colour contract | [CESIUM.md, New York](CESIUM.md#new-york) |
 | The Sun's activity by date, spots, flares, prominences, corona, CMEs, eclipses, glare, solar wind | [js/scene/Sun.md](js/scene/Sun.md); the photosphere and every star: [js/scene/Stars.md](js/scene/Stars.md) |
 | The activity view (`?sun=euv`: an EUV imager's disc in a coronagraph's field, where flares, erupting prominences, streamers and CMEs show), and a star's activity against the Sun's by class, rotation and age | [js/scene/Sun.md](js/scene/Sun.md): [the activity view](js/scene/Sun.md#the-activity-view), [erupting prominences](js/scene/Sun.md#erupting-prominences), [other stars](js/scene/Sun.md#other-stars) |
@@ -59,7 +60,7 @@ tried and dropped.
 | Human expansion (an app: BFS spread across the stars) | [js/scene/Colonization.md](js/scene/Colonization.md) |
 | The Rubin Observatory on Cerro Pachón following 2026 ED138, its first dwarf planet candidate (an app: the model, its pointing, the object's apparent path, the body's JPL elements; Rubin's image on the sky, its WCS and tiles) | [js/scene/rubin/Rubin.md](js/scene/rubin/Rubin.md); the image: [the imagery](js/scene/rubin/Rubin.md#the-imagery) |
 | Sky imagery as HiPS surveys (HEALPix tiles on the sky): the layer, a survey's manifest and coverage (MOC), the tile's orientation in its cell, Rubin's First Look, ESASky's JWST, adding Hubble's | [js/scene/sky/Sky.md](js/scene/sky/Sky.md) |
-| Earth's cryosphere (#380): the day's sea ice from GIBS on both globes (built: the `W` key, `seaice/`), then the weekly atlas for timelapses, the thickness model, floes and icebergs up close, the ice sheets' thickness (proposed) | [js/scene/Planet.md, sea ice](js/scene/Planet.md#sea-ice) (what's built); [design/Cryosphere.md](design/Cryosphere.md) (the plan) |
+| Earth's cryosphere (#380): the day's sea ice from GIBS on both globes and the bundled atlas Earth breathing draws (built: the `W` key, `seaice/`, `tools/seaice/atlas.mjs`), then the thickness model, floes and icebergs up close, the ice sheets' thickness (proposed) | [js/scene/Planet.md, sea ice](js/scene/Planet.md#sea-ice) (what's built); [design/Cryosphere.md](design/Cryosphere.md) (the plan) |
 | Earth breathing (an app: the clock's day steps at solar noon over the seasons, `time:step=`; the time panel's toggle; `solarNoon.js`) | [design/URLs.md, Earth breathing](design/URLs.md#earth-breathing-breathing), [the time token](design/URLs.md#time-token) |
 | Suntan (an app: a concept mission to the Sun's surface on Parker Solar Probe's path): the mission model and how it's checked against Parker, its sensors (sunlight, temperatures by layer, wind, field), the panel; the research, trajectory numbers and STEP model in `design/suntan/` | [js/scene/suntan/Suntan.md](js/scene/suntan/Suntan.md) |
 | Other galaxies: SPARC's 175 discs from their parameters, their data and cross-match, levels of detail, rotation curves | [js/scene/Galaxies.md](js/scene/Galaxies.md); the model they share with the Milky Way, [js/scene/MilkyWay.md](js/scene/MilkyWay.md) |
@@ -252,13 +253,49 @@ tried and dropped.
   corrected to the camera: the guest held, its frame of one view composed
   at a view turned `deg`, against the guest's own frame there, with the
   correction and without (`guestReproject`); `--dolly f` moves the camera
-  straight down to f × its height instead, and also decodes the held
-  frame's distances by the posted view's scale, as before #344.
+  straight down to f × its height instead.
   A probe that moves the camera from the render loop (`_keepAboveGround`)
   never moves it while a frame is held, as a drag's `pointermove` does: to
   test what input does to a held frame, move the camera in a task after
   `renderLoop` returns with `_frameHeld` set (the slip of the ground under
   the clouds, design/CesiumGuest.md phase 2).
+- **Late frames by Cesium's depth: `yarn cesium-guest-late`**
+  ([design/CesiumGuest.md, late frames measured](design/CesiumGuest.md#phase-2-late-frames-corrected)).
+  On the guest page only, the tiles frozen: each `--moves` (`yaw:5`,
+  `fwd:200`, `yawfwd:3:500`, ...) composes the held frame at the moved pose
+  and compares its exact depth with the guest's own frame there (relative
+  error over the middle, and the pixels a move uncovers), and `--live deg`
+  turns the camera with `?cesiumWait=0` and checks every frame against the
+  ellipsoid's depth (no ion, so the ground is the ellipsoid).  The full
+  frame's colour can't tell a misplaced frame from different tiles (the
+  `--pan` check's 3.53 at 12 km was that); depth can.  `--fine f` scales
+  the views' detail for tiles as small as ion's terrain low down: at the
+  default the ellipsoid's tiles reach so far past the field that a 10° turn
+  uncovers nothing.  `--zoom km` (with `--view earth-zoom`) dollies the
+  camera out to `km` and back through the app's wheel path with
+  `?cesiumWait=0`, and gives each frame's composition (corrected, refused,
+  several frusta), its guest frame's age, and Cesium's ground against the
+  ellipsoid's at the camera (depth, coverage, the limb in pixels, where the
+  uncovered ground is), and the guest's frusta by height; `--near 0` is
+  Cesium's own near plane, as before #409, `--unbounded` gives the guest's
+  Cesium several frusta, as the M2's were.  `--zoom 300` from `--view
+  earth-night-high` dives in from 2,670 km instead, and `--zoom
+  300,4000,300` shakes (a list of heights, then back); each frame also
+  gives the shown frame's near plane and the ground nearer than it, which
+  log depth drops (the M2's hole); `--wait default` waits as the app does
+  (30 and 100 ms) where `--zoom` otherwise never waits, and `--post-every
+  n` makes the guest's frames older.  Several minutes a run; `--fine
+  0.1` with `--live` far longer (every tile streaming on SwiftShader).
+- **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
+  `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth
+  texture with its near and log range, on the guest page or the page, and
+  `c.ui.layers._terrainDepth('earth')` whether the decode wrote it.  To
+  check it, read `_sceneRT`'s depth texture back through a full-screen pass
+  into an R32F target after a whole frame through the loop, and compare
+  with Cesium's `globe.pick` through pixel *centres* (corners read a pixel
+  and a half off at grazing angles).  Before/after frames need the clock
+  paused at the link's time (`;time:pause`): above 30 km the camera doesn't
+  turn with Earth, so two loads a few seconds apart see different ground.
 - **Cesium runs on a guest page by default** (design/CesiumGuest.md, [the
   default](design/CesiumGuest.md#the-default)): a probe that reads a body's
   widget (`c.ui.layers.bodies.earth.widget`, `Cesium`, `fadeOf` with tiles
@@ -284,8 +321,8 @@ tried and dropped.
   `http://localhost:5481/host.html?guest=http://127.0.0.1:5480`).  Read
   `window.hostState` (frames, the guest's status and hello, the anchors,
   `issErrorKm` against satellite.js's own ECF, the guest's call counts:
-  it must make no `clear`; `wire` and `ready`, the wire agreed, 2 with the
-  port `open` on portal-netgl 0.6.0), and the canvas with `toDataURL` after
+  it must make no `clear`; `wire` and `ready`, the wire agreed, 3 with the
+  port `open` on portal-netgl 0.7.0; `&wire=2` on the guest's URL holds it at 2), and the canvas with `toDataURL` after
   `window.hostFrame()` (the host keeps its drawing buffer).  Pass `t=` to pin
   the time; the DSN's links show only within an hour of now
   ([design/LayerMode.md](design/LayerMode.md#status)).
@@ -348,7 +385,10 @@ tried and dropped.
   its URL's start): `window.cesiumGuest.seaIce.status()` (its map: day,
   ready, fade) and `cesiumGuest.body.seaIce.layer.alpha`; GIBS needs
   `page.route` there too, and a `page.route` on the host's page covers it.
-  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
+  While the clock steps (`time:step=1d` in a link) the map draws the atlas:
+  `map.current === map.atlasTexture`, `map.status.atlas` (`a`, `b`, `w`,
+  `median`); set a date with `c.time.setTime` and give it a few frames for
+  the year's file.  The footer's GIBS entry (`[data-credit="nasa-gibs"]`) leaves the DOM once
   its 8 s are up, so read it within them, or toggle `W` off and on to start
   them again.
 - **Earth's months headless** (Planet.md, [the months blended by
@@ -539,6 +579,8 @@ tried and dropped.
     `?hdr=0`, no WebGL2 sync objects) stalling on the GPU's backlog.  `counts.syncCalls` and `syncByName` are the calls that
     round-trip to the GPU process (`getError`, `getParameter`,
     `readPixels` ...), where the CPU waits without GPU work.
+    `hold` is a frame waiting for a Cesium guest page's frame: wall time,
+    the thread idle, outside the total (before it, `other` carried it).
     `cesium.shadow.<body>` is the second GL context, outside the total
     (in sync mode, how long it was waited on).  `counts` are per frame,
     by pass.  `gpu.unmaskedRenderer` and `devicePixelRatio` say which GPU

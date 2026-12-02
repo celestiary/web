@@ -2,10 +2,13 @@ import {latLngAltToBodyFixed} from '../coords.js'
 import {setDataBaseUrl} from '../dataUrl.js'
 import {hostOrigin} from '../layer/origins.js'
 import {CESIUM_BODIES, bldrsIonToken, ionToken} from '../scene/cesium/bodies.js'
-import {applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesReady} from '../scene/cesium/cesiumBody.js'
+import {
+  applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesDrawable, tilesReady,
+} from '../scene/cesium/cesiumBody.js'
 import {bodyToEcef} from '../scene/cesium/frames.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
+import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
 import {addWorldImagery, bldrsHostOrigin, guestTiles, osmBaseLayer} from './tiles.js'
 import {guestSeaIce} from './seaIce.js'
@@ -122,6 +125,25 @@ async function start() {
   })
   body.addIonImagery = addWorldImagery
   body.container = container
+  // When its tiles first had no holes, were mostly at their level, and were
+  // all in, logged once each with what was still loading: where the wait
+  // goes on a real machine (#314; CESIUM.md, "When the layer comes on").
+  const milestones = {}
+  const noteLoad = (status) => {
+    for (const key of ['noHoles', 'drawable', 'tilesLoaded']) {
+      if (status[key] && !milestones[key]) {
+        milestones[key] = true
+        const surface = body.widget.scene.globe?._surface
+        const queues = surface ? [surface._tileLoadQueueHigh.length, surface._tileLoadQueueMedium.length,
+          surface._tileLoadQueueLow.length] : null
+        const workers = detailWorkersOf(body.widget.scene.imageryLayers)
+        console.info(`[cesium guest] ${name} ${key} ${(performance.now() / 1000).toFixed(1)} s into the guest page:`,
+            JSON.stringify({frames: body.frames, queues, drawn: surface?._tilesToRender?.length,
+              requests: body.Cesium.RequestScheduler.statistics.numberOfActiveRequestsEver,
+              detail: workers && {made: workers.made, waiting: workers.pending.size}}))
+      }
+    }
+  }
   const {core} = guest
   // The frame-end carries the view the frame was drawn for, and posts the
   // frame's batch: when, for the status's timing.
@@ -135,6 +157,12 @@ async function start() {
   // The part being rendered: null for the day frame, 'emission' for the
   // night lights' frame.
   let part = null
+  // Whether more of the view's parts follow this frame (the day frame of a
+  // view with night lights): its frame-end says so (portal-netgl 0.7.1's
+  // `continues`), and the host's receiver holds it until the lights' frame
+  // is in, so a host that never waits drains the two together, not the day
+  // frame in one drain and the lights alone in the next.
+  let continues = false
   const endFrame = () => {
     const e0 = performance.now()
     if (cesiumMs === null && frameT0 !== null) {
@@ -146,6 +174,9 @@ async function start() {
     }
     if (part) {
       end.part = part
+    }
+    if (continues) {
+      end.continues = true
     }
     core.endFrame(end)
     endedAt = performance.now()
@@ -239,17 +270,22 @@ async function start() {
     applyView(body, msg.view)
     seaIce.apply(body, msg.view.seaIce)
     updateNewYork(msg.nyc === true, msg.view)
+    const lights = msg.lights === true && Boolean(body.night)
+    continues = lights
     try {
       body.widget.resize()
       body.widget.render()
     } catch (err) {
       fail(err)
       return
+    } finally {
+      continues = false
     }
     body.frames++
-    if (msg.lights === true && body.night) {
+    if (lights) {
       // The night lights' frame.  Its frame-end goes even if it fails, as
-      // the host waits for it; then the status says there are none.
+      // the host waits for it (and its receiver holds the day frame for
+      // it); then the status says there are none.
       part = 'emission'
       endedAt = null
       // The city black, not hidden: its buildings hide the lights on the
@@ -274,18 +310,25 @@ async function start() {
       type: 'cesium:status',
       viewId,
       tilesLoaded: tilesReady(body),
+      // Showable before every tile is in (tilesDrawable).
+      drawable: tilesDrawable(body),
+      noHoles: tilesDrawable(body, Infinity),
       groundHeight: body.groundHeight ?? null,
       guest: GUEST_VERSION,
       night: Boolean(body.night),
       newYork: newYorkStatus(nyc),
       newYorkStep: nyc ? (nyc.status === 'ready' ? `stage, ${nyc.city?.stage?.chunks ?? 0} chunks left` : nyc.step) : null,
       timing: {receivedAt, renderMs: (endedAt ?? performance.now()) - t0, cesiumMs, postMs},
+      // The depth texture the scene drew, by the recorder's id: the host
+      // reads Cesium's exact depth from it (GuestPages.depthOf).
+      depthTexture: depthTextureId(body.widget.scene, core),
     }
     const now = JSON.stringify(creditsOf(creditContainer))
     if (now !== credits) {
       credits = now
       status.credits = JSON.parse(now)
     }
+    noteLoad(status)
     core.transport.post(status)
   }
 
@@ -310,3 +353,17 @@ async function start() {
   window.cesiumGuest = {name, origin, guest, body, seaIce}
 }
 
+
+/**
+ * @param {object} layers Cesium's imagery layers
+ * @returns {?object} ion's detail workers (detailImagery.js), once made
+ */
+function detailWorkersOf(layers) {
+  for (let i = 0; i < (layers?.length ?? 0); i++) {
+    const workers = layers.get(i).imageryProvider?.workers
+    if (workers) {
+      return workers
+    }
+  }
+  return null
+}

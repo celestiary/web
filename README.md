@@ -1,22 +1,71 @@
 # Celestiary
-<img src="screens/ss-Dec-5-2020.png" width="400" style="float: right;"/>
 
-A celestial simulator inspired by Celestia
-(http://shatters.net/celestia), written in JS/three.js/GLSL.
+A celestial simulator in the browser, inspired by
+[Celestia](https://celestiaproject.space/) and written in
+JS, three.js and GLSL: the Sun's system, the stars and the galaxies at
+their real scale, positions and brightness, at any date.
 
-A running instance of Celestiary is available at:
+**Try it at https://celestiary.org/**
 
-https://celestiary.org/
+<a href="https://celestiary.org/"><img src="screens/homepage-Dec-2026.webp" alt="Celestiary's homepage: search, and cards for tonight's sky, Earth, the Sun erupting and Gaia's stars"/></a>
 
-## Features
-- 9 planets, 20 moons. Accurate major planet orbits
-- 106,747 stars, 5,672 names
-- 89 constellations
-- Time controls for rate and direction of time
-- Kinda works on mobile! :)
+The homepage's cards open its current demos.
 
-See [ROADMAP.md](ROADMAP.md) for what's planned and in what order, and
-the [epics](https://github.com/celestiary/web/issues?q=is%3Aopen+label%3Aepic)
+## By the numbers
+
+- **About a million stars**: 106,747 in the bundled catalogue (from
+  Hipparcos), with 925,686 more from Gaia DR3 down to magnitude 10.8,
+  streamed in tiles and moving with the date. About 3,400 star names, 88
+  constellations.
+- **The planets on VSOP87**, the Moon on ELP-2000/82 (within 4 km of JPL
+  Horizons, 1950 to 2050), and every body turned by the IAU's rotation
+  models: 8 planets, Pluto and Rubin's dwarf planet candidate 2026 ED138,
+  19 moons, and the Webb telescope at its Horizons positions.
+- **8,405 named places** on 24 bodies, mostly from the IAU's gazetteer: craters,
+  mountains, landers and rovers, cities and observatories.
+- **About 11,600 satellites** round Earth from CelesTrak, on SGP4: the
+  stations, GPS, the geostationary ring, all of Starlink and Iridium, and
+  the Deep Space Network's live links.
+- **175 galaxies** from SPARC, and the Milky Way from published
+  structural models.
+- **Physical light**: stars, the Sun and the sky in physical units, an
+  exposure metered like the eye's, and one tone map.
+- **Any date**, shareable: every view is a link, with its time, camera
+  and settings.
+
+## Highlights
+
+- **The Sun by date**: sunspots from the observed record, flares,
+  prominences, the corona and the solar wind; eclipses as the Moon
+  passes; and an EUV and coronagraph view where coronal mass ejections
+  erupt.
+- **Earth as it is today**: the day's clouds from NASA's satellites, ray
+  marched into volumes you can fly through from 30 km down; the day's sea
+  ice, back to 1978; the months' Blue Marble blended day by day; a blue
+  limb and orange sunsets from the measured air; and Cesium's terrain and
+  imagery up close, with New York in 3D.
+- **Earth breathing**: the clock steps from noon to noon and a year of
+  snow, green and ice goes by in seconds.
+- **Gaia's million stars** and **the Milky Way** drawn from its bar,
+  arms, dust and warp, and **175 galaxies** to fly to, each with its
+  rotation curve.
+- **The Moon** lit and shaped like the real one, its frozen orbits, and
+  a spacecraft you can fly there on an integrated transfer.
+- **Satellites and networks**: the ISS, GPS and the geostationary ring
+  where they are on the date; Starlink's whole constellation; Iridium's
+  crosslinks; the Deep Space Network's antennas talking to spacecraft
+  live.
+- **Rubin Observatory**: the telescope on Cerro Pachón following 2026
+  ED138, its survey cadence, and its discovery image on the sky where it
+  was taken.
+- **Suntan**: a concept mission to the Sun's surface on Parker Solar
+  Probe's path, with its sensors' readings.
+- **Mars's day sky**, **Saturn's rings** lit and shadowed, a sky view for
+  your phone, and **human expansion** across the stars.
+
+See [What's new](CHANGELOG.md) for everything that's landed, the
+[ROADMAP.md](ROADMAP.md) for what's planned and in what order, and the
+[epics](https://github.com/celestiary/web/issues?q=is%3Aopen+label%3Aepic)
 for the work in each area.
 
 ## Design
@@ -31,9 +80,10 @@ yarn serve
 # Visit http://localhost:8080/
 ```
 
-Edits in the source directory will be available in the app on a page refresh.
-
-For larger changes, it's also a good idea to step through the guide pages (in /guide) to make sure they'll all working.
+`yarn serve` builds and then watches: edits in the source directory are in
+the app on a page refresh.  `yarn precommit` runs lint, all the tests and
+the bundle check.  Working norms for contributors, human and agent, are in
+[AGENTS.md](AGENTS.md).
 
 ## Deploy
 The app is served at https://celestiary.org/ (the user page,
@@ -54,8 +104,8 @@ at `celestiary.org/web/pr-preview/pr-NNN/` via
 query and `#` fragment kept.  See DESIGN.md, "Hosting and the domain".
 
 ## Performance
-A first-time session downloads ~3-5MB, mostly of the stars data.  Planet textures are lazy-fetched as the user moves around the scene, but will bring that upwards to ~10MB in full.
-
-Everything is highly cacheable, so subsequent visits are brief HEAD checks on root resources.
-
-Warm load on a local server is 260B in ~300ms (mostly cache checking).  Page rendering finishes by 1s.
+The first load is kept lean, with budgets checked in CI (`yarn
+bundle-check`, `yarn load-budget`): the page, its scripts, the bodies and
+the naked-eye stars come first, and the rest of the stars, the ephemeris,
+textures, Gaia's tiles, places and galaxies load after the first frame or
+when they're needed.  See DESIGN.md, "Load budgets" and "What loads when".

@@ -1,7 +1,6 @@
 import {dataUrl} from '../../dataUrl.js'
 import {DISPLAY_GAIN} from '../../shared.js'
 import {CESIUM_BODIES} from './bodies.js'
-import {DISTANCE_SCALE_M, DISTANCE_STAGE_GLSL} from './distance.js'
 import {baseTexelMeters, ionImageryAltitude} from './ionImagery.js'
 import {LOG_ENCODE_GLSL} from './encoding.js'
 import {RELIEF_GLSL} from './relief.js'
@@ -42,8 +41,8 @@ import {absoluteUrl, addDetail, createSeason, monthlyBaseLayer, updateSeason} fr
  *   cesium-guest/tiles.js); then there are no months to blend
  * @param {function(object): void} opts.onError A render or load failure
  * @returns {object} The body: {name, Cesium, widget, ellipsoid, credits,
- *   night, customShader, ion, month, tileset (once loaded), distanceScale,
- *   heightM, frames}
+ *   night, customShader, ion, month, tileset (once loaded), heightM,
+ *   frames}
  */
 export function createWidget(Cesium, name, {
   container, contextOptions, creditContainer, creditViewport, month, token, baseLayer, onError,
@@ -52,7 +51,7 @@ export function createWidget(Cesium, name, {
   if (token) {
     Cesium.Ion.defaultAccessToken = token
   }
-  const body = {name, Cesium, credits: creditContainer, month, frames: 0, distanceScale: DISTANCE_SCALE_M}
+  const body = {name, Cesium, credits: creditContainer, month, frames: 0}
   const ellipsoid = Cesium.Ellipsoid[config.ellipsoid]
   Cesium.Ellipsoid.default = ellipsoid
   const monthBase = config.monthlyImagery && !baseLayer ? monthlyBaseLayer(Cesium, config.monthlyImagery, month) : null
@@ -159,19 +158,14 @@ export function createWidget(Cesium, name, {
       litSurfaceOnly(scene.globe, config.albedoFloor ?? 0)
       scene.fog.enabled = false
     }
-    // The terrain's own depth for the distance stage: without
-    // depthTestAgainstTerrain, Cesium clears a globe's depth after
-    // drawing it and draws the ellipsoid's in its place, so the stage
-    // read the ellipsoid, and the cleared far plane above its horizon,
-    // where the ridges are.  A tileset keeps its own.
+    // The terrain's own depth in the scene's depth texture, which the host
+    // reads (CesiumLayers._exactDepth): without depthTestAgainstTerrain,
+    // Cesium clears a globe's depth after drawing it and draws the
+    // ellipsoid's in its place, so the depth held the ellipsoid, and the
+    // cleared far plane above its horizon, where the ridges are.  A
+    // tileset keeps its own.
     scene.globe.depthTestAgainstTerrain = true
   }
-  // Each pixel's distance, in alpha (distance.js).
-  scene.postProcessStages.add(new Cesium.PostProcessStage({
-    name: 'celestiary_distance',
-    fragmentShader: DISTANCE_STAGE_GLSL,
-    uniforms: {distanceScale: () => body.distanceScale},
-  }))
   scene.atmosphere.dynamicLighting = Cesium.DynamicAtmosphereLightingType.SCENE_LIGHT
   if (scene.skyAtmosphere) {
     scene.skyAtmosphere.show = config.atmosphere
@@ -205,13 +199,18 @@ export function createWidget(Cesium, name, {
  *     side; frames.cesiumFov);
  *   size: [w, h], the frame's CSS pixels;
  *   detail: the screen-space error's scale (detail.js);
- *   fovyRad, heightM, distanceScale: the host's vertical fov, the camera's
- *     height over the sphere, and the scale of the distance in alpha;
+ *   fovyRad, heightM: the host's vertical fov and the camera's height over
+ *     the sphere;
  *   sunDirection: the direction the Sun's light travels, ECEF;
  *   month: 1-12, and monthBlend: {a, b, w}, the two months the date falls
  *     between and the share of b (monthly.js monthBlendOfJulianDay); a host
  *     that sends no blend has the month alone;
- *   earthshine: {level, direction} for the Moon's shader, or null
+ *   earthshine: {level, direction} for the Moon's shader, or null;
+ *   nearShare: the near plane's share of the camera's height over the
+ *     highest ground (applyNear), from a guest page's host; none for
+ *     Cesium's own near
+ *   nearCap: the share Cesium's own fit of its near plane is capped at, if
+ *     not nearShare (the page's own Cesium: CesiumLayers.pageNearCap)
  */
 export function applyView(body, view) {
   const {Cesium, widget, container} = body
@@ -223,7 +222,6 @@ export function applyView(body, view) {
     container.style.height = `${height}px`
   }
   body.heightM = view.heightM
-  body.distanceScale = view.distanceScale
   // Set directly, not through camera.setView: setView converts direction
   // and up to heading, pitch and roll in the local east-north-up frame and
   // back, and near pitch −90° (looking at the body's centre, as on
@@ -238,6 +236,7 @@ export function applyView(body, view) {
   Cartesian3.cross(cesiumCamera.direction, cesiumCamera.up, cesiumCamera.right)
   cesiumCamera.frustum.far = view.far
   cesiumCamera.frustum.fov = view.fov
+  applyNear(body, config, view.nearShare, view.nearCap ?? view.nearShare)
   if (widget.scene.globe) {
     widget.scene.globe.maximumScreenSpaceError = GLOBE_SCREEN_SPACE_ERROR * view.detail
   }
@@ -253,6 +252,92 @@ export function applyView(body, view) {
     body.customShader.setUniform('u_earthshine', view.earthshine.level)
     body.customShader.setUniform('u_earthDirWC', new Cesium.Cartesian3(...view.earthshine.direction))
   }
+}
+
+
+/**
+ * Cesium's near plane, raised to a share of the camera's height over the
+ * body's highest ground (`terrainTopM`), when a view asks (`nearShare`;
+ * GuestPages.nearShare, a guest page's views): Cesium's own is 0.1 m at any
+ * height, under log depth, since a coarse tile's bounds hold the camera.  A
+ * late frame corrected to the camera (GuestPages._correction) rebuilds its
+ * vertices' positions from their clip coordinates, and with a near of 0.1 m
+ * a move of a few kilometres is past float32 (refused, the frame drawn where
+ * it was), and from high up the far plane over the near past Cesium's 1e9
+ * splits the frame into several frusta, which can't be corrected at all
+ * (design/CesiumGuest.md, "Zooming out and back").  Nothing Cesium draws is
+ * nearer than the camera's height over the highest ground (groundTop), and
+ * the share is small enough that a frame corrected to a camera come down
+ * since keeps its ground in front of the plane (log depth discards what's
+ * nearer: czm_writeLogDepth).  The near Cesium fits to what it draws is
+ * capped at the same (`scene.maximumNearDistance`, our Cesium patch): that
+ * fit was only clamped up to the camera's near, and from high up it was far
+ * over the share (0.43 of the height at 2,670 km), so a frame corrected to a
+ * camera come down since lost its ground round the point below, a hole
+ * (design/CesiumGuest.md, "A hole round the point below").  The page's own
+ * Cesium takes the cap alone (`capShare`, CesiumLayers.pageNearCap): its
+ * frames are never late, and capped as the guest's its frames match the
+ * guest's on time, pixel for pixel, where uncapped two pixels of the orbit
+ * check differed.  Back to Cesium's own, uncapped, otherwise.
+ *
+ * @param {object} body
+ * @param {object} config Its CESIUM_BODIES entry
+ * @param {?number} share Of the height over the highest ground; none for
+ *   Cesium's own near
+ * @param {?number} [capShare] The cap's share, if not `share`'s; none for
+ *   no cap
+ */
+export function applyNear(body, config, share, capShare = share) {
+  const {scene} = body.widget
+  const frustum = scene.camera.frustum
+  body.cesiumNear ??= frustum.near
+  let near = body.cesiumNear
+  let cap = Infinity
+  const height = scene.camera.positionCartographic?.height
+  if (Number.isFinite(config?.terrainTopM) && Number.isFinite(height)) {
+    const over = height - groundTop(scene, config.terrainTopM)
+    if (share > 0) {
+      near = Math.max(near, share * over)
+    }
+    if (capShare > 0) {
+      cap = Math.max(body.cesiumNear, capShare * over)
+    }
+  }
+  frustum.near = near
+  // Our Cesium patch (CESIUM.md, "Patching Cesium"); unpatched, a no-op.
+  scene.maximumNearDistance = cap
+}
+
+
+/**
+ * The highest ground a globe drew in its last frame, from its tiles' bounds
+ * (private reads, as tilesDrawable's), never over the body's highest: low
+ * down, under the body's highest ground, the near plane can still rise over
+ * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 48 m at a fiftieth), and
+ * past 0.5 m, where Cesium's far plane (DEFAULT_FAR at most, 5e8 m) over its
+ * near is under its 1e9 for one frustum.  A tile that comes into view with
+ * higher ground, or a tower on it (New York's), would have to reach most of
+ * the way up to the camera to cross the plane at a fiftieth.  The body's highest
+ * for a tileset (the Moon, Mars), or before a globe has drawn.
+ *
+ * @param {object} scene Cesium's
+ * @param {number} top The body's highest ground (terrainTopM), m
+ * @returns {number} m over the ellipsoid
+ */
+export function groundTop(scene, top) {
+  const tiles = scene.globe?._surface?._tilesToRender
+  if (!tiles?.length) {
+    return top
+  }
+  let highest = -Infinity
+  for (const tile of tiles) {
+    const h = tile.data?.tileBoundingRegion?.maximumHeight
+    if (!Number.isFinite(h)) {
+      return top
+    }
+    highest = Math.max(highest, h)
+  }
+  return Math.min(top, highest)
 }
 
 
@@ -323,6 +408,38 @@ export function tilesReady(body) {
   }
   return body.tileset?.tilesLoaded === true
 }
+
+
+/**
+ * Whether Cesium's globe can be shown, before every tile is in (#314;
+ * CESIUM.md, "When the layer comes on"): nothing in view is a hole (the
+ * high-priority queue, tiles with no renderable ancestor, is empty: each
+ * tile drawn has terrain and some imagery) and most of what's drawn is
+ * already at its level (the tiles refining it, the medium queue, under
+ * SHOW_REFINING_SHARE of those drawn).  The rest sharpens in place.  Low
+ * over the ground with ion's terrain and detail, tilesLoaded waited ~50 s
+ * for the last tiles out to the horizon.  A body without a globe (the
+ * Moon's, Mars's tileset): tilesReady.
+ *
+ * @param {object} body A ready entry of CesiumLayers.bodies
+ * @param {number} [share] The share of the tiles drawn that may still be
+ *   loading; Infinity for none but holes (`?cesiumShow=noholes`: the detail
+ *   imagery and finer tiles all come in after)
+ * @returns {boolean}
+ */
+export function tilesDrawable(body, share = SHOW_REFINING_SHARE) {
+  const surface = body.widget?.scene?.globe?._surface
+  if (!surface || tilesReady(body)) {
+    return tilesReady(body)
+  }
+  const drawn = surface._tilesToRender?.length ?? 0
+  return body.frames > 0 && drawn > 0 && surface._tileLoadQueueHigh.length === 0 &&
+    surface._tileLoadQueueMedium.length <= share * drawn
+}
+
+
+/** The share of the tiles drawn that may still be refining when the globe is shown (tilesDrawable). */
+export const SHOW_REFINING_SHARE = 0.25
 
 
 /**

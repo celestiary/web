@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
-import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
 
 
 /**
@@ -75,15 +75,7 @@ VIEWS.nyc = '#sun/earth@40.5025,-74.0298,780m;t=9792.377067jd;cq=0.2348,-0.1201,
 // the sandbox refuses), taken from GitHub's raw files instead, kept here.
 const THREE_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/mrdoob\/three\.js@([0-9a-f]{40})\/(.*)$/
 const THREE_CACHE = path.join(os.tmpdir(), 'celestiary-three')
-const CHROMIUM_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
-const MACHINE_CHROMIUM = '/opt/pw-browsers/chromium'
-const BLOCKED = /googletagmanager|gibs\.earthdata\.nasa\.gov|api\.cesium\.com|assets\.ion\.cesium\.com/
 const GIBS = /^https:\/\/gibs\.earthdata\.nasa\.gov\//
-const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.wasm': 'application/wasm', '.jpg': 'image/jpeg', '.png': 'image/png',
-  '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary',
-}
 
 
 /**
@@ -138,32 +130,6 @@ function parseArgs(argv) {
     throw new Error(`--view is one of ${Object.keys(VIEWS).join(', ')}`)
   }
   return opts
-}
-
-
-/**
- * @param {string} root
- * @param {object} [options]
- * @param {boolean} [options.fallback] Answer a missing file with index.html
- *   (the app's routes), else 404 (slop-newyork's: its index.html is the app)
- * @returns {Promise<{port: number, close: Function}>} A static server with CORS open
- */
-async function serve(root, {fallback = true} = {}) {
-  const server = http.createServer((req, res) => {
-    const requested = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname))
-    const found = requested.startsWith(root) && fs.existsSync(requested) && fs.statSync(requested).isFile()
-    if (!found && !fallback) {
-      res.writeHead(404, {'access-control-allow-origin': '*'})
-      res.end()
-      return
-    }
-    const file = found ? requested : path.join(root, 'index.html')
-    res.writeHead(200, {'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
-      'access-control-allow-origin': '*'})
-    fs.createReadStream(file).pipe(res)
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return {port: server.address().port, close: () => server.close()}
 }
 
 
@@ -266,6 +232,9 @@ async function runMode(browser, opts, mode, ports) {
     window.c.ui.layers.fadeOf = () => 1
   })
   if (NIGHT.has(opts.view)) {
+    // Earth and the Sun are in the scene a while after the layers are made.
+    await page.waitForFunction(() => window.c.scene?.objects?.earth && window.c.scene.objects.sun, null,
+        {timeout: 600000})
     await page.evaluate(toNightSide)
   }
   const city = opts.view === 'nyc'
@@ -412,8 +381,8 @@ async function panCheck(page, move) {
     // degree is ~100 km at Earth's surface, far past what a frame's lag
     // moves the camera (and what a float32 correction can carry).
     // Or a move straight down, to `dolly` × the camera's height (--dolly):
-    // a frame's distances (its alpha, distance.js) change with the eye,
-    // which a turn leaves where it is.
+    // a frame's distances (Cesium's depth) change with the eye, which a turn
+    // leaves where it is.
     const pos = ui.camera.position.clone()
     earth.getWorldPosition(at)
     const centre = ui.camera.parent.worldToLocal(at.clone())
@@ -495,21 +464,15 @@ async function panCheck(page, move) {
         hold = posB
       })
       const correctedFrames = (body.corrected ?? 0) - corrected0
-      // The same, its distances decoded as before #344: by the posted
-      // view's scale, not its own.
-      const frameDistanceScale = L._frameDistanceScale.bind(L)
-      L._frameDistanceScale = (b) => b?.distanceScale ?? 1
-      const oldDecode = await frames(2)
-      L._frameDistanceScale = frameDistanceScale
       L.guestReproject = false
       const uncorrected = await frames(2)
       L.guestReproject = true
       L.guests.postViews = postViews
       const c = distance(corrected, truth)
       const u = distance(uncorrected, truth)
-      return {deg, dolly, corrected: c, oldDecode: distance(oldDecode, truth), uncorrected: u, correctedFrames,
+      return {deg, dolly, corrected: c, uncorrected: u, correctedFrames,
         refused: body.refused ?? 0, lastEnd: body.lastEnd,
-        pngs: {truth: truth.png, corrected: corrected.png, oldDecode: oldDecode.png, uncorrected: uncorrected.png},
+        pngs: {truth: truth.png, corrected: corrected.png, uncorrected: uncorrected.png},
         correctedDraws: body.receiver.replay.reprojectStats.correctedDraws}
     } finally {
       ui._drawFrame = draw

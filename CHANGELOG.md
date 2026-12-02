@@ -39,6 +39,92 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### No hole in Earth's ground when you zoom fast from high up
+
+Zooming in and out quickly or shaking the camera high over Earth, most of all over the night side, could open a round hole in the
+ground below the camera for a moment, with the stars and the Sun's glare showing through it. The ground now stays whole.
+
+- Date: 2026-12-02
+- Kind: fix
+- PR: [#411](https://github.com/celestiary/web/pull/411)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: none
+
+### No more flicker in Earth's air when you zoom fast
+
+Zooming quickly in and out of the atmosphere, or shaking the camera, could make Earth's air flicker for a frame, most of all on
+the night side: the ground's detailed layer sometimes arrived for where the camera had been a moment before. Its late frames now
+line up with the camera, at night too.
+
+- Date: 2026-12-02
+- Kind: fix
+- PR: [#410](https://github.com/celestiary/web/pull/410)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: none
+
+### Smoother low over Earth
+
+Close to the ground, Earth's detailed terrain now hands each frame to celestiary in a fraction of the time: on an Apple M2 at
+377 m over Australia, 38 frames a second instead of 24, with celestiary's own work per frame a third of what it was with the
+terrain drawn on the same page.
+
+- Date: 2026-12-02
+- PR: [#408](https://github.com/celestiary/web/pull/408)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730149jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+
+### Earth's detailed ground comes in sooner up close
+
+Low over the ground, Earth's detailed terrain and imagery used to wait for every tile out to the horizon before showing,
+about a minute. It now comes in as soon as everything in view has a tile, and sharpens from there.
+
+- Date: 2026-12-01
+- PR: [#405](https://github.com/celestiary/web/pull/405)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+
+### Detail on the ground right under you
+
+Low over remote ground, like the outback, the land just below the camera used to turn flat orange, showing only the
+month's colour with no texture, until you rose higher. It now keeps the finest detail the imagery has there, softer up
+close but never flat.
+
+- Date: 2026-12-01
+- PR: [#403](https://github.com/celestiary/web/pull/403)
+- Issue: [#314](https://github.com/celestiary/web/issues/314)
+- Epic: [#121](https://github.com/celestiary/web/issues/121) Cesium integration: performance and verification
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@-26.3439,133.7373,377m;t=9830.730125jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF)
+- Kind: fix
+
+### The sea ice breathes with the seasons
+
+Open *Earth breathing* and the Arctic's ice now grows through the winter and shrinks back each summer as the year runs,
+and the Antarctic's does the opposite, on both of Earth's globes. It comes from a bundled record of the satellites' sea ice,
+weekly since 2016 and monthly back to 1978, so it keeps up with a year in twelve seconds; stop the clock and the day's own
+ice from NASA takes over.
+
+- Date: 2026-12-01
+- PR: [#398](https://github.com/celestiary/web/pull/398)
+- Issue: [#396](https://github.com/celestiary/web/issues/396)
+- Epic: [#380](https://github.com/celestiary/web/issues/380) Earth's cryosphere
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@50,69.8893,7Mm;t=9504.810753jd;cq=-0.5614,0.2476,0.1411,0.7769;fov=45deg;s=FYi;time:step=1d,rate=32;apps:open,view=breathing)
+- Featured: yes
+
+### The homepage's Earth card opens on the day side
+
+At night over the Americas, the Earth card used to open on a nearly black globe with a thin lit crescent. Now, when the Pacific
+and South America are in the dark, it opens over the side of Earth where it's daytime, at the same height and angle, under the
+latest day's clouds.
+
+- Date: 2026-12-01
+- PR: [#394](https://github.com/celestiary/web/pull/394)
+- Epic: [#279](https://github.com/celestiary/web/issues/279) The interface: a design system, progressive reveal, phones and AR
+- Permalink: none
+
 ### Smoother low over Earth: Cesium now draws on a page of its own
 
 Earth's detailed terrain and imagery (and the Moon's and Mars's) now come from Cesium running on a page of its

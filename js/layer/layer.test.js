@@ -259,6 +259,13 @@ describe('layer mode wire', () => {
     expect(m.take()).toMatchObject({calls: 2, messages: 1})
   })
 
+  it('counts a packed batch\'s calls (wire 3): its items less the objects that aren\'t calls', () => {
+    expect(callsIn({type: 'netgl:packed', n: 3, buf: new ArrayBuffer(8), objs: [{type: 'netgl:frame-end'}]})).toBe(2)
+    expect(callsIn({type: 'netgl:packed', n: 2, buf: new ArrayBuffer(8)})).toBe(2)
+    // An unpackable call rides as an object too, and counts.
+    expect(callsIn({type: 'netgl:packed', n: 2, buf: new ArrayBuffer(8), objs: [{name: 'readPixels', args: []}]})).toBe(2)
+  })
+
   it('meters the port a wire-2 host hands over, as the guest context sees the ack', () => {
     let deliver = null
     const m = meteredTransport({post: () => {}, onMessage: (fn) => {

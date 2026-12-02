@@ -7,6 +7,7 @@ import {
   DepthStencilFormat,
   DepthTexture,
   DoubleSide,
+  ExternalTexture,
   Frustum,
   KeepStencilOp,
   LessEqualDepth,
@@ -24,6 +25,7 @@ import {
   Sphere,
   SphereGeometry,
   UnsignedInt248Type,
+  Vector2,
   Vector3,
   WebGLRenderTarget,
   ZeroFactor,
@@ -45,7 +47,6 @@ import {groundInView, halfDiagonal, hiddenBehind, OCCLUDER_SCALE} from './visibi
 import {fovScale} from '../farPoint.js'
 import {nightLightRadiance} from '../exposure.js'
 import {HDR_MAX_VALUE, NEUTRAL_GLSL} from '../hdr.js'
-import {DECODE_DISTANCE_GLSL, distanceScale} from './distance.js'
 import {detailScale} from './detail.js'
 import {LOG_DECODE_GLSL, earthshineFraction} from './encoding.js'
 import {GROUND_LIGHT_GLSL, newGroundLightUniforms, updateGroundLight} from '../atmos/groundLight.js'
@@ -58,6 +59,7 @@ import {
   requestIon,
   sampleGround,
   terrainHeight,
+  tilesDrawable,
   tilesReady,
 } from './cesiumBody.js'
 import {updateSeason} from './season.js'
@@ -65,6 +67,7 @@ import {latLngAltToBodyFixed} from '../../coords.js'
 import {perf} from '../../perf/perf.js'
 import {dataUrl} from '../../dataUrl.js'
 import {sanitizeCredits} from '../../cesium-guest/credits.js'
+import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, removeCredit} from '../../credits.js'
 import {creditGibs} from '../gibs.js'
 import {monthBlendOfJulianDay, monthOfJulianDay} from '../monthly.js'
@@ -152,6 +155,10 @@ export default class CesiumLayers {
     // (portal-netgl's host reprojection, named targets: GuestPages);
     // ?cesiumReproject=0 draws it as it was, to compare.
     this.guestReproject = new URLSearchParams(search).get('cesiumReproject') !== '0'
+    // The share of the height over the highest ground that the page's own
+    // Cesium's near plane is capped at (cesiumBody.js applyNear), as a guest
+    // page's is (GuestPages.nearShare's default): ?cesiumNear=0 for none.
+    this.pageNearCap = new URLSearchParams(search).get('cesiumNear') === '0' ? 0 : PAGE_NEAR_CAP
     // The guest pages' (GuestPages, loaded with the first): null without.
     this.guests = null
     // ?nyc=1 is put in the store on the first frame with one (it isn't set
@@ -269,10 +276,10 @@ export default class CesiumLayers {
       if (body.status !== 'ready') {
         continue
       }
-      // Swap celestiary's surface for Cesium's only once Cesium has tiles
-      // to draw; until then the body is empty, or only its atmosphere.
-      // Then crossfade (fadeOf).
-      if (!body.shown && (body.remote ? body.frames > 0 && body.tilesLoaded : tilesReady(body))) {
+      // Swap celestiary's surface for Cesium's only once nothing in view is
+      // a hole (tilesDrawable; CESIUM.md): before, the body is empty, or only
+      // its atmosphere.  Then crossfade (fadeOf); the rest sharpens in place.
+      if (!body.shown && (body.remote ? body.frames > 0 && body.drawable : tilesDrawable(body, Infinity))) {
         body.shown = true
         body.fadeStart = this._now
       }
@@ -388,6 +395,8 @@ export default class CesiumLayers {
       if (this.bodies[name]?.status !== 'ready') {
         continue
       }
+      // Cesium's depth this frame, once its frame is decoded (_decodeInto).
+      this.bodies[name].exactDepth = null
       perf.begin('cesium.blit')
       this._blitDepth(sceneRT, cesiumRT)
       perf.end('cesium.blit')
@@ -411,8 +420,9 @@ export default class CesiumLayers {
       }
     }
     this._drawFadingSurfaces(drawn)
-    // Not for a body whose terrain wrote its own depth (_decodeInto): where
-    // its terrain sinks below the sphere (most of Mars, under its datum)
+    // Not for a body whose terrain wrote its own depth (_decodeInto), at
+    // any height: where its terrain sinks below the sphere (most of Mars,
+    // under its datum)
     // the sphere's depth, nearer, covered it, and the band between the
     // terrain's horizon and the sphere's, where Cesium draws nothing, read
     // as ground with the stars through it.  Left without depth, the pass
@@ -444,20 +454,27 @@ export default class CesiumLayers {
     // another body targeted; ThreeUi.exposureOf) to the buffer's, as
     // celestiary's own surface and the sky are.
     u.uGain.value = bodyGain(name) * (this.ui.exposureOf?.(node) ?? 1)
-    // Not while celestiary's own surface is still drawn over it, fading
-    // (_drawFadingSurfaces): the terrain's depth, nearer than the sphere,
-    // would hide it.  Nor from high up (TERRAIN_DEPTH_MAX_HEIGHT_M): the
-    // pass needs the terrain's distance for a ridge over the sphere's
-    // horizon, seen from low, and from afar 8 bits are too coarse for it
-    // (from orbit, past the encoding's limit, the terrain would read in
-    // front of the atmosphere and go unhazed), where the sphere's depth
-    // (_writeGroundDepths) is exact.
+    // Cesium's own depth, exact (_exactDepth; design/NewYorkPeer.md): its
+    // log depth, 2^(z · log2(far − near + 1)) − 1 + near, is the distance
+    // along the view axis (uDepth: near, log2(far − near + 1)), over the
+    // ray's cosine the distance along it.  It becomes this pixel's depth, for
+    // the atmosphere pass, at any height (_terrainDepth); without it (a frame
+    // of several frusta, a guest page before GUEST_VERSION 7) the ground
+    // sphere's depth serves (_writeGroundDepths).
+    const body = this.bodies[name]
+    const exact = this._exactDepth(body)
+    body.exactDepth = exact
     this.decode.material.depthWrite = this._terrainDepth(name)
-    // A guest page's late frame: the scale of the view it was drawn for.
-    u.uDistanceScale.value = this._frameDistanceScale(this.bodies[name])
+    if (exact) {
+      u.uDepth.value.set(exact.near, exact.logRange)
+      this._cesiumDepth ??= new ExternalTexture()
+      this._cesiumDepth.sourceTexture = exact.texture
+    }
+    // None without it: the last one may have been deleted since (a resize).
+    u.tDepth.value = exact ? this._cesiumDepth : null
     // A tileset's shader writes its light log-encoded (sunlitShader), a
     // globe sRGB-encoded (globe.imagerySrgb).
-    u.uEncoding.value = frameEncoding(CESIUM_BODIES[name], this.bodies[name])
+    u.uEncoding.value = frameEncoding(CESIUM_BODIES[name], body)
     u.uProjection.value.copy(this.ui.camera.projectionMatrix)
     u.uProjectionInverse.value.copy(this.ui.camera.projectionMatrixInverse)
     // The ground's light through the air, as celestiary's surface takes it
@@ -473,7 +490,6 @@ export default class CesiumLayers {
     // albedoFloor, taken out (none from a guest page before GUEST_VERSION
     // 5); a tileset's nightFloor (Mars's), kept.
     const config = CESIUM_BODIES[name] ?? {}
-    const body = this.bodies[name]
     const albedoFloor = body?.remote && (body.guestVersion ?? GUEST_VERSION) < 5 ? 0 : (config.albedoFloor ?? 0)
     u.uNightFloor.value = albedoFloor || (config.nightFloor ?? 0)
     u.uKeepFloor.value = albedoFloor ? 0 : 1
@@ -671,11 +687,39 @@ export default class CesiumLayers {
    * @param {string} name
    * @returns {boolean} Whether the body's terrain depth becomes
    *   celestiary's this frame (_decodeInto), in place of its ground
-   *   sphere's (_writeGroundDepths)
+   *   sphere's (_writeGroundDepths): when its frame has Cesium's exact
+   *   depth (_exactDepth), at any height, and not while celestiary's own
+   *   surface is still drawn over it, fading (_drawFadingSurfaces), where
+   *   the terrain's depth, nearer than the sphere, would hide it.
+   *
+   * Until #392 the terrain's distance came in the frame's alpha, 8 bits
+   * (the post-process stage of distance.js, gone), and served only below
+   * 20 km: from higher up 8 bits over the ground in view were too coarse
+   * (from orbit the terrain read in front of the atmosphere and went
+   * unhazed; from 37 km, rings of speckle in its haze).
    */
   _terrainDepth(name) {
-    return this.fadeOf(name) >= 1 &&
-      (this.bodies[name]?.heightM ?? Infinity) < TERRAIN_DEPTH_MAX_HEIGHT_M
+    return this.fadeOf(name) >= 1 && Boolean(this.bodies[name]?.exactDepth)
+  }
+
+
+  /**
+   * Cesium's own depth for a body's frame, just drawn, exact: the depth
+   * texture its scene drew, in this page's context, where the NetGL replay
+   * made it, and the near and far of its one frustum, which its log depth
+   * was written with.  From a guest page, by the id it names in its status
+   * (GuestPages.depthOf); from Cesium on this page, by the recorder's own id
+   * for it (cesium-guest/depth.js pageDepth), the same replay's lookup.
+   *
+   * @param {object} body
+   * @returns {?{texture: object, near: number, logRange: number}} Null for a
+   *   frame of several frusta, whose depth is per frustum, or no texture
+   */
+  _exactDepth(body) {
+    if (body?.remote) {
+      return this.guests?.depthOf(body) ?? null
+    }
+    return body?.widget ? pageDepth(body.widget.scene, body.guest?.core, body.link?.replay) : null
   }
 
 
@@ -1171,6 +1215,8 @@ export default class CesiumLayers {
    */
   _setCesiumView(name, body, node) {
     const view = this._viewOf(name, node)
+    // The page's own Cesium's near capped as a guest page's (applyNear).
+    view.nearCap = this.pageNearCap
     applyView(body, view)
     if (name === 'earth') {
       this._updateNewYork(body, view.position)
@@ -1221,7 +1267,7 @@ export default class CesiumLayers {
     // frames.ellipsoidCameraPosition).
     const {radii, shellScale} = CESIUM_BODIES[name]
     const position = ellipsoidCameraPosition(view.position, node.props.radius.scalar, radii)
-    // The scale of the distance this frame carries in alpha (distance.js).
+    // The camera's height over the sphere (New York's range, newYork.js).
     const heightM = Math.hypot(...view.position) - node.props.radius.scalar
     // Cesium's default far plane (5e8 m) would clip the body from beyond
     // ~80 Earth radii; the layer is in range out to the mesh range.
@@ -1249,7 +1295,6 @@ export default class CesiumLayers {
       detail: detailScale(fovyRad, height),
       fovyRad,
       heightM,
-      distanceScale: distanceScale(heightM),
       sunDirection: sunLightDirectionEcef(node.matrixWorld, this._sunPos),
       month: this._month(),
       monthBlend: this._monthBlend(),
@@ -1433,25 +1478,6 @@ export default class CesiumLayers {
     const u = unit(view.up)
     const r = unit([(d[1] * u[2]) - (d[2] * u[1]), (d[2] * u[0]) - (d[0] * u[2]), (d[0] * u[1]) - (d[1] * u[0])])
     return {p, r, u, d}
-  }
-
-
-  /**
-   * The scale a guest page's frame's distances (its alpha, distance.js)
-   * were encoded with: its own view's (GuestPages.drainedView), which for a
-   * late frame isn't the view posted this frame (D grows with the height,
-   * so a descent decoded every distance short).  The distances themselves
-   * need no moving: Cesium's stage measures them from the scene's depth,
-   * which a corrected frame's log depth has already put in this camera's
-   * space (a move added on top made a dolly's late frame worse, 4.85 to
-   * 2.86 from the guest's own; design/CesiumGuest.md).
-   *
-   * @param {object} body
-   * @returns {number}
-   */
-  _frameDistanceScale(body) {
-    const drained = body?.remote ? body.drainedView : null
-    return drained?.distanceScale ?? body?.distanceScale ?? 1
   }
 
 
@@ -1982,7 +2008,8 @@ function newDecodeMaterial() {
       tCesium: {value: null},
       uHdr: {value: 1},
       uGain: {value: DISPLAY_GAIN},
-      uDistanceScale: {value: 1},
+      tDepth: {value: null},
+      uDepth: {value: new Vector2()},
       uEncoding: {value: 2},
       uProjection: {value: new Matrix4()},
       uProjectionInverse: {value: new Matrix4()},
@@ -2009,19 +2036,18 @@ function newDecodeMaterial() {
       uniform float uNightFloor;
       uniform float uKeepFloor;
       ${GROUND_LIGHT_GLSL}
-      uniform float uDistanceScale;
+      uniform sampler2D tDepth;
+      uniform vec2 uDepth;
       uniform float uEncoding;
       uniform mat4 uProjection;
       uniform mat4 uProjectionInverse;
       varying vec2 vUv;
       ${NEUTRAL_GLSL}
-      ${DECODE_DISTANCE_GLSL}
       ${LOG_DECODE_GLSL}
       void main() {
         vec4 c = texture2D(tCesium, vUv);
         if (c.a < 0.5 / 255.0) discard;
-        // Every body's frame: albedo × Lambert, opaque, its distance in
-        // alpha (distance.js).  Into the HDR buffer scaled by the body's
+        // Every body's frame: albedo × Lambert, opaque.  Into the HDR buffer scaled by the body's
         // gain; into the LDR fallback's display values, tone-mapped too.
         // A tileset's frame comes log-encoded (encoding.js), a globe's
         // sRGB-encoded (frameEncoding).
@@ -2043,15 +2069,8 @@ function newDecodeMaterial() {
         if (uHdr < 0.5) {
           rgb = neutralToneMap(rgb);
         }
-        // The distance becomes this pixel's depth, for the atmosphere pass
-        // (terrain above and below the sphere), written while depthWrite is
-        // on (_decodeInto).
-        // At the encoding's limit the distance is "at least 5.5 D"
-        // (distance.js MAX_U), and that is the depth: a surface that far,
-        // which the pass hazes as one.  Not the ground sphere's depth where
-        // the ray meets it (the first cut): from a few metres up that is a
-        // few hundred metres off, and far mountains came out dark and near.
-        float d = decodeDistance(c.a, uDistanceScale);
+        // Cesium's log depth to the distance along the ray, written while depthWrite is on (_decodeInto).
+        float d = (exp2(texture2D(tDepth, vUv).r * uDepth.y) - 1.0 + uDepth.x) / max(-dir.z, 1e-6);
         vec4 clip = uProjection * vec4(dir * max(d, 1.0), 1.0);
         gl_FragDepth = clamp(clip.z / clip.w * 0.5 + 0.5, 0.0, 1.0);
         gl_FragColor = vec4(rgb, 1.0);
@@ -2067,7 +2086,7 @@ function newDecodeMaterial() {
     // drew is nearer there.  A real test failed wherever a line or point
     // behind the body had written a depth nearer than the one decoded
     // (from space, the far plane), and drew it over the globe.  On only
-    // so the depth can be written, for bodies that carry a distance
+    // so the depth can be written, for frames with Cesium's depth
     // (_decodeInto).
     depthTest: true,
     depthFunc: AlwaysDepth,
@@ -2118,6 +2137,8 @@ const GUEST_WAIT_MS = 30
 // large for float32): 100 ms, the wait before the correction, since a frame
 // drawn where it was shows the shell's edge uncovered near the ground.
 const GUEST_WAIT_UNCORRECTED_MS = 100
+// The page's own Cesium's near cap (pageNearCap): guestPages.js NEAR_SHARE.
+const PAGE_NEAR_CAP = 0.02
 // Smallest on-screen radius, in pixels, at which a body is drawn by Cesium:
 // under a few pixels across, celestiary's own mesh shows the same.
 const MIN_PIXEL_RADIUS = 2
@@ -2127,12 +2148,6 @@ const MIN_PIXEL_RADIUS = 2
 const LIGHTS_DISPLAY_STEP = sceneOfScreen(0.5 * SCREEN_STEP)
 // The crossfade from celestiary's surface to Cesium's, ms.
 const FADE_MS = 1000
-// Highest camera, over the surface, m, at which the terrain's distance
-// becomes celestiary's depth (_decodeInto).  Higher, a ridge over the
-// sphere's horizon is hundreds of km off and a pixel or two high, and 8
-// bits over the ground in view are too coarse: from 37 km up, steps of
-// several km at the ground showed as rings of speckle in its haze.
-const TERRAIN_DEPTH_MAX_HEIGHT_M = 2e4
 // Planet.newPlanet's LOD: the body's mesh, then a point, then nothing.
 const PLANET_LOD_NAME = 'planet LOD'
 // The lazily-added near shape of a Planet (Planet.nearShape).

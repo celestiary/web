@@ -28,14 +28,34 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
+    // How much wider than the camera's a field the guest's Cesium draws
+    // (overscan): ?cesiumOverscan=k, or OVERSCAN_NO_WAIT when it never
+    // waits; null for the default.
+    this.overscanParam = guestOverscan(params.get('cesiumOverscan'))
+    // The guest's Cesium's near plane, as a share of the camera's height
+    // over the highest ground (nearShare): ?cesiumNear=s, 0 for Cesium's
+    // own; null for the default (NEAR_SHARE).
+    this.nearParam = guestNear(params.get('cesiumNear'))
+    // The frame scales of the views posted overscanned, by id (postViews,
+    // _correction): the last OVERSCAN_VIEWS_N.
+    this._overscanned = new Map()
+    // When a body's layer comes on (tilesDrawable): by default once nothing
+    // in view is a hole, the finer tiles and ion's detail coming in after
+    // (on the M2 at 377 m, at once, where waiting for the detail took ~50 s);
+    // ?cesiumShow=refined once most of what's drawn is at its level too;
+    // ?cesiumShow=loaded once every tile is in, as before.
+    this.show = params.get('cesiumShow')
+    // The wire the guest pages may agree on: 3 (portal-netgl 0.7.0), a
+    // frame's batch as one transferred buffer, where 2 structured-cloned
+    // thousands of call objects (5 ms out and 6 back a frame on the M2 at
+    // 377 m); ?cesiumWire=2 holds it at 2, to compare.  An older guest page
+    // agrees on 2 by itself.
+    this.wire = params.get('cesiumWire') === '2' ? 2 : 3
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
     // was posted in the same frame (_correction).
     this._tick = 0
-    // The last views posted, by id: each one's distance scale, so a late
-    // frame's distances decode as encoded (CesiumLayers._frameDistanceScale).
-    this._sent = new Map()
     // The last GUEST_STATS_N frames' waits for a guest's (noteWait).
     this._waits = []
     // requestGroundHeight's last request.
@@ -78,10 +98,13 @@ export default class GuestPages {
    * run again, its picture is kept (colour and depth), and a frame that
    * drains nothing draws that: what a re-run would have.
    *
-   * The same for a drain with the night lights' part and no day frame: a
-   * view's two parts are two frame-ends, which can land in two drains when
-   * the wait runs out between them, and a re-run of the second re-runs the
-   * lights alone.  While the view has lights, the day frame is kept too.
+   * The same for a drain with the night lights' part and no day frame,
+   * from a guest page before GUEST_VERSION 8: a view's two parts are two
+   * frame-ends, which could land in two drains when the wait ran out
+   * between them, and a re-run of the second re-ran the lights alone.
+   * While the view has lights, such a page's day frame is kept too.  From
+   * 8 the day frame's frame-end says the lights follow (`continues`), and
+   * the receiver drains the two together and re-runs them together.
    *
    * @param {object} body
    * @param {boolean} drew Whether the drain replayed a frame
@@ -96,7 +119,8 @@ export default class GuestPages {
     const cesiumRT = this.layers._cesiumTarget()
     const kept = `_keptRT_${body.name}`
     if (drew && body.drainedDay !== false) {
-      body.kept = !unseen && (!body.receiver.canRerun || body.postedLights === true)
+      body.kept = !unseen && (!body.receiver.canRerun ||
+        (body.postedLights === true && (body.guestVersion ?? 1) < 8))
       if (body.kept) {
         this._copy(cesiumRT, this.layers._cesiumTarget(kept))
       }
@@ -236,7 +260,7 @@ export default class GuestPages {
       gl: renderer.getContext(),
       // Pinned to the guest page's origin: the receiver may hand it a port.
       transport: netgl.iframeTransport(iframe, {origin: page.origin}),
-      wire: 2,
+      wire: this.wire,
       replay: L._replayConfig(() => body.size, body),
       // A late frame composed for this frame's camera: Cesium names the
       // targets it draws its scene into and the view and projection it drew
@@ -329,7 +353,6 @@ export default class GuestPages {
         body.iframe.style.height = `${height}px`
       }
       body.heightM = view.heightM
-      body.distanceScale = view.distanceScale
       body.size = view.size
       // Its night lights too, as a second part of the frame, where they can
       // show: when the guest has them (its status's `night`) and the
@@ -338,13 +361,11 @@ export default class GuestPages {
       body.nightInView = body.parts === true && L._nightInView(body, name, node, view)
       body.postedLights = L._lightsShow(body)
       const viewId = ++this._viewId
+      this._overscan(view, viewId)
+      view.nearShare = this.nearShare() || null
       body.waiting = viewId
       body.posted = viewId
       body.postedTick = this._tick
-      this._sent.set(viewId, {distanceScale: view.distanceScale})
-      if (this._sent.size > SENT_VIEWS_KEPT) {
-        this._sent.delete(this._sent.keys().next().value)
-      }
       body.postedAt = performance.now()
       // Short when a late frame can be corrected to the camera; else as
       // long as before the correction, or it's drawn where it was.
@@ -354,6 +375,38 @@ export default class GuestPages {
       const nyc = name === 'earth' ? L.newYork.enabled : undefined
       body.receiver.post({type: 'cesium:view', viewId, view, lights: body.postedLights, nyc})
     }
+  }
+
+
+  /**
+   * Cesium's own depth for a body's last day frame, exact
+   * (CesiumLayers._decodeInto; design/NewYorkPeer.md): the depth texture
+   * its scene drew, which the guest page names by id in its status
+   * (`depthTexture`) and the replay made in this page's context
+   * (portal-netgl 0.6.12 `replay.handleOf`), and the near and far of the
+   * frame's one frustum, from its frame-end's projection (lastView), which
+   * its log depth was written with.  The texture is a named screen target's,
+   * so a late frame's is already corrected to this frame's camera
+   * (CESIUM.md, patching Cesium).  Null with no id (a guest page before
+   * GUEST_VERSION 7), no projection (a frame of several frusta), or an id
+   * the replay doesn't know: the ground sphere's depth serves then
+   * (CesiumLayers._terrainDepth).
+   *
+   * @param {object} body
+   * @returns {?{texture: object, near: number, logRange: number}} The
+   *   texture (a WebGLTexture here), near in metres, log2(far − near + 1)
+   */
+  depthOf(body) {
+    const p = body.lastView?.projectionMatrix
+    const texture = Number.isFinite(body.depthTexture) ? body.receiver?.replay?.handleOf?.(body.depthTexture) : null
+    if (!texture || !p) {
+      return null
+    }
+    // A perspective projection's z row, column-major: p10 = −(f + n)/(f − n),
+    // p14 = −2fn/(f − n).
+    const near = p[14] / (p[10] - 1)
+    const far = p[14] / (p[10] + 1)
+    return near > 0 && far > near ? {texture, near, logRange: Math.log2(far - near + 1)} : null
   }
 
 
@@ -374,8 +427,12 @@ export default class GuestPages {
     if (!node.seaIce) {
       return null
     }
+    const map = node.seaIce.userData.map
     return {
-      day: node.seaIce.userData.map?.status.date ?? null,
+      day: map?.status.date ?? null,
+      // While the host draws the atlas's frame (the clock stepping), its time:
+      // the guest blends the same frames from the same files.
+      atlas: map && map.current === map.atlasTexture ? map.status.atlas?.ms ?? null : null,
       on: this.layers.ui.sceneManager?.seaIceShown?.() ?? true,
     }
   }
@@ -461,8 +518,6 @@ export default class GuestPages {
       body.drainedLights = true
     } else {
       body.drainedDay = true
-      // The view the day frame was drawn for: its distances' scale.
-      body.drainedView = this._sent.get(end.viewId) ?? null
     }
   }
 
@@ -485,22 +540,124 @@ export default class GuestPages {
     if (!this.layers.guestReproject || !body.node) {
       return null
     }
-    if (viewId === body.posted && body.postedTick === this._tick) {
+    // A frame drawn overscanned (_overscan) is never drawn as it came: on
+    // time it still needs its field taken back to the camera's.
+    const scales = this._overscanned.get(viewId) ?? null
+    const onTime = viewId === body.posted && body.postedTick === this._tick
+    if (onTime && !scales) {
       return null
     }
     if (!end.viewMatrix || !end.projectionMatrix) {
       // Late, and nothing to correct it from: several frusta, or an older
-      // guest page.
-      body.uncorrectable = (body.uncorrectable ?? 0) + 1
-      return null
+      // guest page.  Overscanned, its field at least is the camera's.
+      if (!onTime) {
+        body.uncorrectable = (body.uncorrectable ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
     const correction = this._toCamera(netgl, body, end)
     if (!correction) {
-      body.refused = (body.refused ?? 0) + 1
-      return null
+      if (!onTime) {
+        body.refused = (body.refused ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
-    body.corrected = (body.corrected ?? 0) + 1
+    if (!onTime) {
+      body.corrected = (body.corrected ?? 0) + 1
+    }
     return correction
+  }
+
+
+  /**
+   * How much wider a field than the camera's each guest page's Cesium
+   * draws, as a factor on the tangent of its half-angles (overscan;
+   * design/CesiumGuest.md, phase 2): ?cesiumOverscan, or OVERSCAN_NO_WAIT
+   * when frames never wait (?cesiumWait=0), where every frame is late.  A
+   * late frame corrected to the camera is exact where Cesium drew
+   * (design/CesiumGuest.md, "late frames, measured"), but Cesium culled its
+   * tiles to the field it was drawn for: a turn since uncovers a strip at
+   * the leading edge with no ground in it, which the next frame fills.
+   * Drawn wider, the strip is in the frame.  1 (none) without the
+   * correction, which takes the field back to the camera's.
+   *
+   * @returns {number} 1 or more
+   */
+  overscan() {
+    if (!this.layers.guestReproject) {
+      return 1
+    }
+    return this.overscanParam ?? (this.layers.guestWaitMs === 0 ? OVERSCAN_NO_WAIT : 1)
+  }
+
+
+  /**
+   * The guest's Cesium's near plane, as a share of the camera's height over
+   * the body's highest ground (cesiumBody.js applyNear), or 0 for Cesium's
+   * own, 0.1 m at any height: ?cesiumNear, or NEAR_SHARE.  A late
+   * frame's correction rebuilds its vertices from their clip coordinates,
+   * whose depth carries a move to about float32 × distance / (2 near): with
+   * Cesium's 0.1 m, zooming out of the atmosphere and back moved the camera
+   * past that (refused) or, from high up, split Cesium's frame into several
+   * frusta (uncorrectable), and the frame was drawn where it had been
+   * (design/CesiumGuest.md, "Zooming out and back").  First only when
+   * frames never wait (?cesiumWait=0), where every frame is late; then
+   * whenever a frame waits too (#409's follow-up), since a fast zoom or a
+   * shake outruns the wait, and its late frames were drawn where they had
+   * been there as well: the atmosphere, drawn at the camera over Cesium's
+   * depth, flickered.  0 without the correction.
+   *
+   * @returns {number} 0 or more
+   */
+  nearShare() {
+    if (!this.layers.guestReproject) {
+      return 0
+    }
+    return this.nearParam ?? NEAR_SHARE
+  }
+
+
+  /**
+   * Widen a view to be posted by overscan(), and note the frame's scales
+   * for its correction (_correction): its field's tangents times the
+   * factor, and its detail over it, so Cesium picks tiles for the pixels it
+   * is composed at (its screen-space error is per unit of the field's
+   * tangent).  The frame is composed at the camera's field: the
+   * correction's projection is the camera's (CesiumLayers._ecefProjection),
+   * and a frame drawn on time, or one it can't correct, gets the scale
+   * alone (_rescale), which is exact for any frustum.
+   *
+   * @param {object} view CesiumLayers._viewOf's, posted
+   * @param {number} viewId
+   */
+  _overscan(view, viewId) {
+    const k = this.overscan()
+    if (!(k > 1) || !Number.isFinite(view.fov) || !view.size) {
+      return
+    }
+    view.fov = 2 * Math.atan(k * Math.tan(view.fov / 2))
+    view.detail = (view.detail ?? 1) / k
+    // The frame's projection's scales: Cesium's fov spans the wider side.
+    const aspect = view.size[0] / Math.max(1, view.size[1])
+    const tanY = Math.tan(view.fov / 2) / Math.max(1, aspect)
+    this._overscanned.set(viewId, {x: 1 / (tanY * aspect), y: 1 / tanY})
+    if (this._overscanned.size > OVERSCAN_VIEWS_N) {
+      this._overscanned.delete(this._overscanned.keys().next().value)
+    }
+  }
+
+
+  /**
+   * The correction that takes an overscanned frame's field to the
+   * camera's and nothing else: a scale of clip x and y, which leaves its
+   * depth as Cesium wrote it, for any near and far (several frusta too).
+   *
+   * @param {{x: number, y: number}} scales The frame's projection's
+   * @returns {Array<number>}
+   */
+  _rescale({x, y}) {
+    const p = this.layers._ecefProjection(IDENTITY)
+    return [p[0] / x, 0, 0, 0, 0, p[5] / y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   }
 
 
@@ -559,6 +716,11 @@ export default class GuestPages {
       }
       this._splitTrip(body, msg)
       body.tilesLoaded = msg.tilesLoaded === true
+      // When its layer may come on (this.show, tilesDrawable); a guest
+      // before it sends no noHoles, and waits for every tile.
+      body.drawable = body.tilesLoaded || (this.show !== 'loaded' && msg[this.show === 'refined' ? 'drawable' : 'noHoles'] === true)
+      // The depth texture its scene drew, by the recorder's id (depthOf).
+      body.depthTexture = Number.isFinite(msg.depthTexture) ? msg.depthTexture : null
       body.groundHeight = Number.isFinite(msg.groundHeight) ? msg.groundHeight : null
       // Its night lights' layer, and that their frame works.
       body.night = msg.night === true
@@ -670,6 +832,10 @@ export default class GuestPages {
       refused: b.refused ?? 0,
       uncorrectable: b.uncorrectable ?? 0,
       correctedDraws: b.receiver?.replay?.reprojectStats?.correctedDraws ?? 0,
+      // Frames that drew a kept picture, not re-corrected (afterDrain), and
+      // the field drawn wider than the camera's (overscan).
+      kept: b.steps.kept ?? 0,
+      overscan: this.overscan(),
     }))
   }
 
@@ -766,12 +932,70 @@ const GUEST_STATS_N = 240
 const GROUND_REPLY_MS = 1000
 
 
-// Views remembered for their eyes and scales (_sent): several round trips'.
-const SENT_VIEWS_KEPT = 64
-
-
 // The largest entry of a correction the shader is given (_correction).
 const MAX_CORRECTION = 1e4
+
+
+/**
+ * @param {?string} param ?cesiumOverscan's value
+ * @returns {?number} The overscan it asks for, 1 (none) or more; null when
+ *   none or not a number (the default then: GuestPages.overscan)
+ */
+export function guestOverscan(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const k = Number(param)
+  return Number.isFinite(k) && k >= 1 && k <= OVERSCAN_MAX ? k : null
+}
+
+
+/**
+ * @param {?string} param ?cesiumNear's value
+ * @returns {?number} The near plane's share of the height over the highest
+ *   ground it asks for, 0 (Cesium's own) to 1; null when none or not a number
+ *   (the default then: GuestPages.nearShare)
+ */
+export function guestNear(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const s = Number(param)
+  return Number.isFinite(s) && s >= 0 && s <= 1 ? s : null
+}
+
+
+// The near plane's share of the camera's height over the highest ground
+// (GuestPages.nearShare), floor and cap.  Log depth discards what's nearer
+// than the near plane (czm_writeLogDepth), and a late frame corrected to a
+// camera that came down since has its ground nearer than when drawn: at a
+// half, a frame drawn at 80 km composed at 40 km lost a fifth of its ground
+// (design/CesiumGuest.md, "Zooming out and back").  A share s keeps a frame
+// whole to a camera come down to about 0.7 s of its height (a point of the
+// ground at a distance d is at least d cos θ along the view axis, θ its angle
+// off it, under 45° at the corners of a 45° field overscanned on 16:10), and
+// a correction's largest entry, about the move over twice the near plane, is
+// (the heights' ratio − 1) / (2 s).  A tenth (a seventh, 5 × the ratio) left
+// holes on the M2 when frames never waited and a fast zoom outran them; a
+// fiftieth keeps a frame whole to a 35th of its height (25 × the ratio): a
+// dive at ×1.6 a frame with frames 10 old, 3 holes at a tenth and none, the
+// depth's error at most 7e-3 against 3e-3 (design/CesiumGuest.md, "A hole
+// round the point below").
+const NEAR_SHARE = 0.02
+
+
+// The overscan when frames never wait (GuestPages.overscan): a field whose
+// half-angles' tangents are a quarter wider, about 6° more each side at
+// celestiary's 45° field on a 16:10 screen, where a drag low down turns
+// 0.29° a pixel (dragControls.js) and a frame's lag at 300 px/s is ~6°.
+// It costs Cesium k² the tiles drawn (1.56×), at the camera's detail.
+const OVERSCAN_NO_WAIT = 1.25
+// The widest ?cesiumOverscan taken.
+const OVERSCAN_MAX = 3
+// How many posted views' overscan scales are kept (_overscanned): views a
+// frame being drained can be for.
+const OVERSCAN_VIEWS_N = 64
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 
 /**

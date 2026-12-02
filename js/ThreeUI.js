@@ -697,6 +697,9 @@ export default class ThreeUi {
       this._heldAt = performance.now()
       this._heldPose.position.copy(this.camera.position)
       this._heldPose.quaternion.copy(this.camera.quaternion)
+      // The wait is its own line in ?perf=1, not 'other': the thread is
+      // idle through it, a message resumes it (perf/passes.js 'hold').
+      perf.begin('hold')
       return
     }
     this._drawFrame()
@@ -725,6 +728,7 @@ export default class ThreeUi {
     // live pose comes back after, for the next frame.
     let moved = false
     if (this._frameHeld) {
+      perf.end('hold')
       // How long frames waited for a guest's (design/CesiumGuest.md).
       const waited = performance.now() - this._heldAt
       this.guestWait.frames++

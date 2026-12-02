@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'bun:test'
 import {PerspectiveCamera, Quaternion, Vector3} from 'three'
+import {perf} from './perf/perf.js'
 
 
 // Celestiary.test.js replaces './ThreeUI' with a stub for the whole run, in
@@ -70,5 +71,21 @@ describe('a frame held for a Cesium guest\'s (ThreeUi._drawFrame)', () => {
     ThreeUi.prototype._drawFrame.call(ui)
     expect(seen.map(([what, z]) => [what, z])).toEqual([['composite', 3e7], ['clouds', 3e7], ['composite', 3e7], ['clouds', 3e7]])
     expect(ui.guestWait.moved).toBeUndefined()
+  })
+
+  it('books the wait to ?perf=1\'s hold line, ended when the frame resumes', () => {
+    const {ui} = setup()
+    const calls = []
+    const {begin, end} = perf
+    perf.begin = (name) => calls.push(['begin', name]) && true
+    perf.end = (name) => calls.push(['end', name])
+    try {
+      ui._frameHeld = true
+      ThreeUi.prototype._drawFrame.call(ui)
+    } finally {
+      perf.begin = begin
+      perf.end = end
+    }
+    expect(calls[0]).toEqual(['end', 'hold'])
   })
 })

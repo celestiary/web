@@ -53,11 +53,16 @@ export function payloadBytes(v) {
 /**
  * @param {*} msg a posted message
  * @returns {number} the GL calls in it: 1 for a call (wire 1), a batch's
- *   calls (wire 2), else 0
+ *   calls (wire 2, or packed: wire 3), else 0
  */
 export function callsIn(msg) {
   if (typeof msg?.name === 'string') {
     return 1
+  }
+  // Wire 3 (portal-netgl 0.7.0): `n` items packed in one buffer; those that
+  // aren't calls (a frame-end) ride as objects in `objs`.
+  if (msg?.type === 'netgl:packed' && Number.isInteger(msg.n)) {
+    return msg.n - (msg.objs ?? []).filter((o) => typeof o?.name !== 'string').length
   }
   if (msg?.type === 'netgl:batch' && Array.isArray(msg.batch)) {
     let n = 0

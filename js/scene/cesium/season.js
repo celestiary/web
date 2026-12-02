@@ -160,7 +160,6 @@ export function createSeason(Cesium, widget, baseLayer, imagery, month) {
  */
 export function updateSeason(body, config, blend, now = performance.now()) {
   const {widget, season} = body
-  const layers = widget.imageryLayers
   const dt = season.last === null ? 0 : (now - season.last) / 1000
   season.last = now
   for (const month of new Set([blend.a, blend.b])) {
@@ -174,6 +173,7 @@ export function updateSeason(body, config, blend, now = performance.now()) {
       e.ready = widget.scene.globe.tilesLoaded || now - e.at > TILES_WAIT_MS
     }
   }
+  releaseRetired(body, now)
   const shares = stepMonthShares(season.entries, blend, dt)
   if (shares.some((s) => s > 0)) {
     overAlphas(shares).forEach((alpha, i) => {
@@ -195,7 +195,7 @@ export function updateSeason(body, config, blend, now = performance.now()) {
     if (e.shown === 0 && monthWeight(blend, e.month) === 0 && season.entries.length > 1) {
       for (const layer of [e.base, e.tiles, e.detail]) {
         if (layer) {
-          layers.remove(layer, true)
+          removeLater(body, layer, now)
         }
       }
       season.entries.splice(season.entries.indexOf(e), 1)
@@ -312,8 +312,60 @@ function dropDetail(body, why) {
   season.ion = null
   for (const e of season.entries) {
     if (e.detail && !widget.isDestroyed()) {
-      widget.imageryLayers.remove(e.detail)
+      removeLater(body, e.detail)
     }
     e.detail = null
   }
 }
+
+
+/**
+ * Take a layer out of the globe's stack and destroy it once the globe's
+ * tiles have settled, not at once.  Cesium clears a removed layer's imagery
+ * only from the tiles in its replacement queue
+ * (GlobeSurfaceTileProvider._onLayerRemoved); a tile still in the load queue
+ * keeps it, and when that tile is processed Cesium throws on the destroyed
+ * layer ("This object was destroyed", from GlobeSurfaceTile.processImagery),
+ * which took Earth's Cesium layer down while Earth breathing stepped through
+ * the months, a timed delay or not (Planet.md, "The atlas").  With the load
+ * queues empty (`globe.tilesLoaded`) no tile holds it; after RETIRED_MAX_MS
+ * it's destroyed anyway, so a clock that keeps the tiles busy doesn't keep
+ * every month's texture.
+ *
+ * @param {object} body A body's (createWidget's): its widget, and `retired`
+ * @param {object} layer Cesium.ImageryLayer
+ * @param {number} [now] performance.now()
+ */
+export function removeLater(body, layer, now = performance.now()) {
+  body.widget.imageryLayers.remove(layer, false)
+  body.retired ??= []
+  body.retired.push({layer, at: now})
+}
+
+
+/**
+ * Destroy the layers removeLater took out, once no tile can hold them.
+ * Called each frame (updateSeason).
+ *
+ * @param {object} body
+ * @param {number} [now]
+ */
+export function releaseRetired(body, now = performance.now()) {
+  if (!body.retired?.length) {
+    return
+  }
+  const settled = body.widget.scene.globe?.tilesLoaded === true
+  body.retired = body.retired.filter(({layer, at}) => {
+    if (!settled && now - at < RETIRED_MAX_MS) {
+      return true
+    }
+    if (!layer.isDestroyed?.()) {
+      layer.destroy?.()
+    }
+    return false
+  })
+}
+
+
+/** The longest a removed layer waits for the tiles to settle, ms. */
+export const RETIRED_MAX_MS = 30000

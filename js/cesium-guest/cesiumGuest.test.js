@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'bun:test'
 import {MAX_CREDITS, creditsOf, sanitizeCredits} from './credits.js'
+import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, DEFAULT_GUEST_PAGE, dataBase, guestOptions, guestPage} from './origins.js'
 import {BLDRS_ORIGINS, bldrsHostOrigin, guestTiles} from './tiles.js'
 import {guestSeaIce} from './seaIce.js'
@@ -124,9 +125,10 @@ describe('credits across the iframe', () => {
 describe('Earth\'s sea ice on the guest page', () => {
   // The map's module as the chunk has it, its map and layer faked.
   const fakeModule = () => {
-    const calls = {loads: 0, shown: [], synced: []}
+    const calls = {loads: 0, shown: [], atlas: [], synced: [], opts: null}
     class FakeMap {
-      constructor() {
+      constructor(opts) {
+        calls.opts = opts
         this.status = {date: null, ready: false}
         this.version = 0
         this.drawnCalls = 0
@@ -134,6 +136,10 @@ describe('Earth\'s sea ice on the guest page', () => {
 
       show(day) {
         calls.shown.push(day)
+      }
+
+      showAtlas(ms) {
+        calls.atlas.push(ms)
       }
 
       drawn() {
@@ -191,6 +197,29 @@ describe('Earth\'s sea ice on the guest page', () => {
     expect(ice.status()).toMatchObject({version: 0, gain: 1})
   })
 
+  it('blends the host\'s atlas frame while its clock steps, from the host\'s data', async () => {
+    const {calls, load} = fakeModule()
+    const ice = guestSeaIce(load)
+    ice.apply({}, {day: '2026-04-15', atlas: null, on: true})
+    await settle()
+    expect(typeof calls.opts.atlasUrl).toBe('function')
+    ice.apply({}, {day: '2026-04-15', atlas: 1.75e12, on: true})
+    ice.apply({}, {day: '2026-04-15', atlas: 1.7501e12, on: true})
+    expect(calls.atlas).toEqual([1.75e12, 1.7501e12])
+    expect(calls.shown).toEqual([])
+    // A host whose clock stepped before its first day: the atlas's time alone loads the map.
+    const second = fakeModule()
+    const ice2 = guestSeaIce(second.load)
+    ice2.apply({}, {day: null, atlas: 1.75e12, on: true})
+    await settle()
+    ice2.apply({}, {day: null, atlas: 1.75e12, on: true})
+    expect(second.calls.loads).toBe(1)
+    expect(second.calls.atlas).toEqual([1.75e12])
+    // The host's clock stops: its day again.
+    ice.apply({}, {day: '2026-05-23', atlas: null, on: true})
+    expect(calls.shown).toEqual(['2026-05-23'])
+  })
+
   it('keeps a failure out of the frame', async () => {
     const load = () => Promise.resolve({default: class {
       show() {
@@ -240,5 +269,26 @@ describe('what the guest draws, and whose ion it spends (guestTiles)', () => {
     for (const search of ['', '?tiles=ion', '?tiles=open', '?tiles=default']) {
       expect(guestTiles('https://bldrs.ai', search, tokens).token).not.toBe('celestiary-token')
     }
+  })
+})
+
+
+describe('the depth texture the guest names (depth.js; design/NewYorkPeer.md)', () => {
+  const core = {idOf: (t) => ({globe: 3, scene: 4})[t] ?? null}
+  const manager = (texture) => ({getDepthStencilTexture: () => ({_texture: texture})})
+  const scene = (globeDepth) => ({
+    _environmentState: {useGlobeDepthFramebuffer: globeDepth},
+    _view: {globeDepth: {colorFramebufferManager: manager('globe')}, sceneFramebuffer: {_colorFramebuffer: manager('scene')}},
+  })
+
+  it('is the globe depth\'s when the scene draws into it, else the scene framebuffer\'s', () => {
+    expect(depthTextureId(scene(true), core)).toBe(3)
+    expect(depthTextureId(scene(false), core)).toBe(4)
+  })
+
+  it('is null with no scene, no texture, or one the recorder doesn\'t know', () => {
+    expect(depthTextureId(null, core)).toBe(null)
+    expect(depthTextureId({_environmentState: {}, _view: {}}, core)).toBe(null)
+    expect(depthTextureId(scene(true), {idOf: () => undefined})).toBe(null)
   })
 })

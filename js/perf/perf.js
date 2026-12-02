@@ -258,8 +258,9 @@ export class Perf {
     }
     const {cpu, counts} = this._closeFrame()
     let total = 0
-    for (const ms of Object.values(cpu)) {
-      total += ms
+    // The frame's CPU: not the hold for a guest's frame, when it is idle.
+    for (const [name, ms] of Object.entries(cpu)) {
+      total += name === 'hold' ? 0 : ms
     }
     this.stats.addCpu(cpu, total)
     const r = this.renderer.info.render
