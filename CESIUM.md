@@ -215,7 +215,10 @@ composited the same way, in lockstep with celestiary's frame
 ([design/CesiumGuest.md](design/CesiumGuest.md#the-default)).  What's
 below describes Cesium on celestiary's page (`?cesium=page`, and the
 fallback when a body's guest page fails), which the guest page runs the same
-way, its frames replayed here.
+way, its frames replayed here.  Another app can host the guest page too:
+its contract, from the URL to the colour of its frames, is
+[design/CesiumGuestAPI.md](design/CesiumGuestAPI.md), with a standalone
+three.js host in `examples/cesium-guest-host/`.
 
 ```
 ThreeUi.renderLoop
@@ -2035,6 +2038,10 @@ New:
 - `js/cesium-guest/` (+ test), `public/cesium-guest.html` — the Cesium guest
   page (`?cesium=iframe`; design/CesiumGuest.md), its allow-lists and its
   credits as data; `tools/cesium-guest/check.mjs`, `yarn cesium-guest-check`.
+  Its host API (design/CesiumGuestAPI.md): `js/cesium-guest/protocol.d.ts`
+  (+ `protocol.test.js`, which fails when the doc, the types and the page
+  drift); the example host, `examples/cesium-guest-host/`,
+  `tools/cesium-guest/example.mjs`, `yarn cesium-guest-example`.
 - `js/scene/cesium/newYork.js` (+ test) — New York's switch, where its
   guest loads from, when it's wanted and its load state for the control. Pure.
 - `js/scene/cesium/newYorkGuest.js` — New York loaded and wired into Earth's

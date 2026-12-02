@@ -26,12 +26,19 @@ export const BLOCKED = /googletagmanager|gibs\.earthdata\.nasa\.gov|api\.cesium\
  * @param {object} [options]
  * @param {boolean} [options.fallback] Answer a missing file with index.html
  *   (the app's routes), else 404 (slop-newyork's: its index.html is the app)
+ * @param {object} [options.mounts] Path prefixes served from other
+ *   directories ({'/example-host/': dir}); a prefix's directory URL serves
+ *   its index.html
  * @returns {Promise<{port: number, close: Function}>} A static server with CORS open
  */
-export async function serve(root, {fallback = true} = {}) {
+export async function serve(root, {fallback = true, mounts = {}} = {}) {
   const server = http.createServer((req, res) => {
-    const requested = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname))
-    const found = requested.startsWith(root) && fs.existsSync(requested) && fs.statSync(requested).isFile()
+    const pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+    const mount = Object.keys(mounts).find((prefix) => pathname.startsWith(prefix))
+    const base = mount ? mounts[mount] : root
+    const rest = mount ? pathname.slice(mount.length) || 'index.html' : pathname
+    const requested = path.join(base, rest.endsWith('/') ? `${rest}index.html` : rest)
+    const found = requested.startsWith(base) && fs.existsSync(requested) && fs.statSync(requested).isFile()
     if (!found && !fallback) {
       res.writeHead(404, {'access-control-allow-origin': '*'})
       res.end()
