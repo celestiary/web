@@ -278,7 +278,13 @@ tried and dropped.
   ellipsoid's at the camera (depth, coverage, the limb in pixels, where the
   uncovered ground is), and the guest's frusta by height; `--near 0` is
   Cesium's own near plane, as before #409, `--unbounded` gives the guest's
-  Cesium several frusta, as the M2's were.  Several minutes a run; `--fine
+  Cesium several frusta, as the M2's were.  `--zoom 300` from `--view
+  earth-night-high` dives in from 2,670 km instead, and `--zoom
+  300,4000,300` shakes (a list of heights, then back); each frame also
+  gives the shown frame's near plane and the ground nearer than it, which
+  log depth drops (the M2's hole); `--wait default` waits as the app does
+  (30 and 100 ms) where `--zoom` otherwise never waits, and `--post-every
+  n` makes the guest's frames older.  Several minutes a run; `--fine
   0.1` with `--live` far longer (every tile streaming on SwiftShader).
 - **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
   `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth

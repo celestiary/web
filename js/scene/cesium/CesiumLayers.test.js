@@ -1176,6 +1176,27 @@ describe('applyNear', () => {
     expect(body.widget.scene.camera.frustum.near).toBe(0.1)
   })
 
+  it('caps the near Cesium fits to what it draws at the same share, and lifts the cap with it', () => {
+    const body = bodyAt(3.25e6)
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.maximumNearDistance).toBe(324100)
+    applyNear(body, earth, null)
+    expect(body.widget.scene.maximumNearDistance).toBe(Infinity)
+    // Under the highest ground: Cesium's own near, and the cap at it.
+    const low = bodyAt(377)
+    applyNear(low, earth, 0.1)
+    expect(low.widget.scene.maximumNearDistance).toBe(0.1)
+  })
+
+  it('caps without raising, for the page\'s own Cesium', () => {
+    const body = bodyAt(3.25e6)
+    applyNear(body, earth, null, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+    expect(body.widget.scene.maximumNearDistance).toBe(324100)
+    applyNear(body, earth, null, 0)
+    expect(body.widget.scene.maximumNearDistance).toBe(Infinity)
+  })
+
   it('takes the highest ground the globe drew, under the body\'s highest', () => {
     const scene = (heights) => ({globe: {_surface: {_tilesToRender: heights.map((maximumHeight) =>
       ({data: {tileBoundingRegion: {maximumHeight}}}))}}})

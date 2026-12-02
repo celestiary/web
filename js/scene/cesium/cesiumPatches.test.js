@@ -54,4 +54,14 @@ describe('Cesium patches', () => {
     expect(quad).toContain('uniform mat4 netgl_reproject;')
     expect(quad).not.toContain('netgl_reproject *')
   })
+
+  it('caps the near plane Cesium fits to its commands (celestiary/max-near-distance)', () => {
+    expect(read('Source/Scene/Scene.js')).toContain('this.maximumNearDistance = Number.POSITIVE_INFINITY;')
+    const view = read('Source/Scene/View.js')
+    const cap = view.indexOf('        scene.maximumNearDistance,')
+    // After the fit's clamp to the camera's near, before the frusta are counted.
+    expect(cap).toBeGreaterThan(view.indexOf('near = Math.min(Math.max(near, camera.frustum.near), camera.frustum.far);'))
+    expect(cap).toBeLessThan(view.indexOf('numFrustums = Math.ceil(Math.log(far / near)'))
+    expect(view).toContain('        far / farToNearRatio,')
+  })
 })

@@ -968,6 +968,77 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   can't run again; an older one's is kept while the view has lights, as
   before.  Not measured here (no night lights headless without GIBS
   through Node).
+- **A hole round the point below: Cesium's own near plane** (2026-12-02).
+  On the M2 over Earth's night side at 2,670 km, zooming in and out fast or
+  shaking the camera opened a round hole in Cesium's ground for about ten
+  frames at a time, centred under the camera, its edge faceted, with the
+  cloud shell, the stars and the Sun's glare behind it; waiting or not
+  (`?cesiumWait=0`), with `&cesiumNear=0` too, never on `?cesium=page`.
+  Cesium fits its near plane each frame to the nearest of its commands'
+  bounding volumes, and only clamps that fit up to `camera.frustum.near`, so
+  #409's near share was a floor: from high up Cesium's own fit was far over
+  it.  A late frame drawn higher and corrected to a camera that has come
+  down since has ground nearer than that frame's near plane, and log depth
+  discards it (`czm_writeLogDepth`: the corrected `w` against the frame's
+  near, `czm_currentFrustum.x`): the ground round the nadir, the nearest,
+  goes first, a disc whose edge is the near plane's cut through the tiles.
+  `yarn cesium-guest-late --view earth-night-high --zoom 300` (the M2's
+  view; `--zoom 300,4000,300` shakes, `--wait default` waits as the app
+  does) records each shown frame's near (its frame-end's projection,
+  p14 / (p10 − 1)), the ellipsoid's nearest ground along the camera's axis,
+  and the ground nearer than the near plane and how much of it Cesium's frame
+  lacks.  Headless (480 × 300, the ellipsoid and the Blue Marble, the clock
+  paused, the tiles streaming), Cesium's near was 0.43 of the height at
+  2,670 km (1,146 km), 0.36 at 4,000 km, 0.2 to 0.27 at 1,900 to 3,500 km,
+  and the floor's tenth below about 1,600 km; and a frame lost its ground
+  in exactly the frames where the camera's nearest ground came nearer than
+  the shown frame's near, all of it there, since the camera looks straight
+  down (the M2's wider frame keeps the ground past the near's distance at
+  its edges: the disc).  Now Cesium's fit is capped at the same share
+  (`scene.maximumNearDistance`, a Cesium patch, CESIUM.md; set by
+  `cesiumBody.js` `applyNear` with the floor, so the guest's near is a tenth
+  of the height over the highest ground, which keeps a corrected frame
+  whole to a camera come down to a seventh of the height it was drawn at,
+  NEAR_SHARE's comment).  The cap never lowers the near under the camera's,
+  nor so far that the frame needs another frustum.  The page's own Cesium
+  takes the cap too, without the floor (`CesiumLayers.pageNearCap`,
+  `?cesiumNear=0` for none): its frames are never late, but with the guest's
+  alone capped `yarn cesium-guest-check` (orbit) found 2 pixels differing,
+  by up to 4, the depth's encoding changed under the atmosphere; with both,
+  none again.  Before / after:
+
+  | run (wait, rate a frame, views posted every n) | frames | oldest frame shown | Cesium's near over the height drawn at (max) | frames with ground nearer than it | frames that lost ground | worst share of the ground lost | depth's error (median) |
+  |---|---|---|---|---|---|---|---|
+  | dive to 300 km and back (0, ×1.3, 5) | 22 | 7 | 0.26 / 0.10 | 2 / 0 | 2 / 0 | 100% / 0 | 5.8 / 7.5 × 10⁻⁴ |
+  | shake 300, 4,000, 300 km (0, ×1.3, 1) | 44 | 5 | 0.27 / 0.10 | 0 / 0 | 0 / 0 | 0 / 0 | 4.1 / 3.7 × 10⁻⁴ |
+  | shake (0, ×1.3, 4) | 44 | 6 | 0.27 / 0.10 | 2 / 0 | 2 / 0 | 100% / 0 | 4.1 / 4.1 × 10⁻⁴ |
+  | shake (waiting, ×1.3, 1) | 44 | 2 | 0.43 / 0.10 | 0 / 0 | 0 / 0 | 0 / 0 | 3.7 / 3.7 × 10⁻⁴ |
+  | shake (waiting, ×1.3, 4) | 44 | 3 | 0.27 / 0.10 | 0 / 0 | 0 / 0 | 0 / 0 | 4.5 / 4.5 × 10⁻⁴ |
+  | shake (waiting, ×1.5, 4) | 30 | 3 | 0.36 / 0.10 | 1 / 0 | 1 / 0 | 100% / 0 | 8.8 / 8.8 × 10⁻⁴ |
+  | shake (waiting, ×1.6, 1) | 26 | 2 | 0.43 / 0.10 | 2 / 0 | 2 / 0 | 100% / 0 | 4.3 / 4.3 × 10⁻⁴ |
+
+  (*Waiting*: the app's 30 and 100 ms.  The depth's error is Cesium's
+  ground against the ellipsoid's where the frame has ground, the coarse
+  tiles' tessellation, 3.7 × 10⁻⁴ at 2,000 km to 2.7 × 10⁻³ in a frame
+  drawn at 553 km shown at 251 km: frame by frame the same before and
+  after; the dive's median rose only by the two frames that now have
+  ground.  Every frame corrected, none refused or of several frusta, before
+  and after; four of the runs again on the final build, the same.)  The
+  M2's view from #409 (`--view earth-zoom --zoom 300`) is unchanged: 0 of 70
+  frames stale, 2 off by over 5%, the ground off 0.53% climbing and 1.3%
+  descending, the worst limb 14 px, the depth's error 1.9 × 10⁻⁴.
+  `yarn cesium-guest-check`: orbit, 0 pixels differ; 12 km, 128 by one
+  level; the night view (`--view earth-night --gibs`, noisy, 2,448 to
+  18,910 pixels on main) 8,245 and 14,317.  Headless, frames waiting lose ground only at a wheel faster
+  than ×1.5 a frame, the guest's frames there being at most 3 frames old;
+  on the M2 they're older under load.  What's left is climbing: a frame
+  drawn low and shown from 3 to 4 times higher covers only the ground its
+  own field held, so the ground round it is uncovered until the next frame
+  (up to all of it, in the same frames before and after: 10 of 44 frames of
+  the unwaiting shake lose over 1% this way).  A frame drawn with a wider
+  field while the camera climbs would cover it.  Not checked: ion's terrain
+  (its tiles' bounds rise with the mountains; the cap is under the highest
+  ground's height, `groundTop`, all the same) and the M2 itself.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
