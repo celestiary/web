@@ -149,6 +149,12 @@ async function start() {
   // The part being rendered: null for the day frame, 'emission' for the
   // night lights' frame.
   let part = null
+  // Whether more of the view's parts follow this frame (the day frame of a
+  // view with night lights): its frame-end says so (portal-netgl 0.7.1's
+  // `continues`), and the host's receiver holds it until the lights' frame
+  // is in, so a host that never waits drains the two together, not the day
+  // frame in one drain and the lights alone in the next.
+  let continues = false
   const endFrame = () => {
     const e0 = performance.now()
     if (cesiumMs === null && frameT0 !== null) {
@@ -160,6 +166,9 @@ async function start() {
     }
     if (part) {
       end.part = part
+    }
+    if (continues) {
+      end.continues = true
     }
     core.endFrame(end)
     endedAt = performance.now()
@@ -253,17 +262,22 @@ async function start() {
     applyView(body, msg.view)
     seaIce.apply(body, msg.view.seaIce)
     updateNewYork(msg.nyc === true, msg.view)
+    const lights = msg.lights === true && Boolean(body.night)
+    continues = lights
     try {
       body.widget.resize()
       body.widget.render()
     } catch (err) {
       fail(err)
       return
+    } finally {
+      continues = false
     }
     body.frames++
-    if (msg.lights === true && body.night) {
+    if (lights) {
       // The night lights' frame.  Its frame-end goes even if it fails, as
-      // the host waits for it; then the status says there are none.
+      // the host waits for it (and its receiver holds the day frame for
+      // it); then the status says there are none.
       part = 'emission'
       endedAt = null
       // The city black, not hidden: its buildings hide the lights on the

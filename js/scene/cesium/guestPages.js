@@ -98,10 +98,13 @@ export default class GuestPages {
    * run again, its picture is kept (colour and depth), and a frame that
    * drains nothing draws that: what a re-run would have.
    *
-   * The same for a drain with the night lights' part and no day frame: a
-   * view's two parts are two frame-ends, which can land in two drains when
-   * the wait runs out between them, and a re-run of the second re-runs the
-   * lights alone.  While the view has lights, the day frame is kept too.
+   * The same for a drain with the night lights' part and no day frame,
+   * from a guest page before GUEST_VERSION 8: a view's two parts are two
+   * frame-ends, which could land in two drains when the wait ran out
+   * between them, and a re-run of the second re-ran the lights alone.
+   * While the view has lights, such a page's day frame is kept too.  From
+   * 8 the day frame's frame-end says the lights follow (`continues`), and
+   * the receiver drains the two together and re-runs them together.
    *
    * @param {object} body
    * @param {boolean} drew Whether the drain replayed a frame
@@ -116,7 +119,8 @@ export default class GuestPages {
     const cesiumRT = this.layers._cesiumTarget()
     const kept = `_keptRT_${body.name}`
     if (drew && body.drainedDay !== false) {
-      body.kept = !unseen && (!body.receiver.canRerun || body.postedLights === true)
+      body.kept = !unseen && (!body.receiver.canRerun ||
+        (body.postedLights === true && (body.guestVersion ?? 1) < 8))
       if (body.kept) {
         this._copy(cesiumRT, this.layers._cesiumTarget(kept))
       }

@@ -940,19 +940,25 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   `PerspectiveFrustum` offsets; `_rescale` would need the offset), or the
   posted view's pose extrapolated by the lag, the correction taking up the
   difference.
-- **Not fixed: a night view never waiting.**  A view's day and lights parts
-  are two posts, the lights rendered between them, so with `?cesiumWait=0`
-  a frame can drain the day part alone and the next the lights alone.  The
-  receiver's last batch is then the lights part, and every frame until the
-  next view's day part re-runs it over the kept day picture (`afterDrain`),
+- **A night view never waiting: the parts drain together** (portal-netgl
+  0.7.1, GUEST_VERSION 8).  A view's day and lights parts are two
+  frame-ends, the lights rendered between them, so with `?cesiumWait=0` a
+  frame could drain the day part alone and the next the lights alone.  The
+  receiver's last batch was then the lights part, and every frame until the
+  next view's day part re-ran it over the kept day picture (`afterDrain`),
   composed for the pose of the drain that had it, not this frame's: the
-  ground stands still on screen and jumps at each new day part, as the
-  strip does.  The wait hides it (a held frame waits for the last part).
-  Not measured (no night lights here without GIBS through Node), and not
-  the M2's case (14:26 local time).  A fix is portal-netgl's: a guest that
-  posts a view's parts in one batch (an `endFrame` that doesn't flush), or
-  a receiver that re-runs the last batch of each part; or celestiary's, a
-  frame that waits only for a lights part whose day part is in.
+  ground stood still on screen and jumped at each new day part.  The wait
+  hid it (a held frame waits for the last part).  Now the day frame's
+  frame-end says the lights follow (`continues`), and portal-netgl's
+  receiver holds it until the lights' frame-end is in, then makes both
+  pending together: a drain takes the view's two parts or neither, and a
+  re-run re-runs both, each corrected to this frame's camera.  The hold is
+  the receiver's, so it doesn't rely on the two crossing in one message
+  (an `ImageBitmap` upload while tiles stream goes alone, between them).
+  From such a guest page the day picture is kept only for a frame that
+  can't run again; an older one's is kept while the view has lights, as
+  before.  Not measured here (no night lights headless without GIBS
+  through Node).
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
