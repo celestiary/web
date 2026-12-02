@@ -198,7 +198,10 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
  *   month: 1-12, and monthBlend: {a, b, w}, the two months the date falls
  *     between and the share of b (monthly.js monthBlendOfJulianDay); a host
  *     that sends no blend has the month alone;
- *   earthshine: {level, direction} for the Moon's shader, or null
+ *   earthshine: {level, direction} for the Moon's shader, or null;
+ *   nearShare: the near plane's share of the camera's height over the
+ *     highest ground (applyNear), from a guest page's host; none for
+ *     Cesium's own near
  */
 export function applyView(body, view) {
   const {Cesium, widget, container} = body
@@ -224,6 +227,7 @@ export function applyView(body, view) {
   Cartesian3.cross(cesiumCamera.direction, cesiumCamera.up, cesiumCamera.right)
   cesiumCamera.frustum.far = view.far
   cesiumCamera.frustum.fov = view.fov
+  applyNear(body, config, view.nearShare)
   if (widget.scene.globe) {
     widget.scene.globe.maximumScreenSpaceError = GLOBE_SCREEN_SPACE_ERROR * view.detail
   }
@@ -239,6 +243,76 @@ export function applyView(body, view) {
     body.customShader.setUniform('u_earthshine', view.earthshine.level)
     body.customShader.setUniform('u_earthDirWC', new Cesium.Cartesian3(...view.earthshine.direction))
   }
+}
+
+
+/**
+ * Cesium's near plane, raised to a share of the camera's height over the
+ * body's highest ground (`terrainTopM`), when a view asks (`nearShare`;
+ * GuestPages.nearShare, frames that never wait): Cesium's own is 0.1 m at any
+ * height, under log depth, since a coarse tile's bounds hold the camera.  A
+ * late frame corrected to the camera (GuestPages._correction) rebuilds its
+ * vertices' positions from their clip coordinates, and with a near of 0.1 m
+ * a move of a few kilometres is past float32 (refused, the frame drawn where
+ * it was), and from high up the far plane over the near past Cesium's 1e9
+ * splits the frame into several frusta, which can't be corrected at all
+ * (design/CesiumGuest.md, "Zooming out and back").  Nothing Cesium draws is
+ * nearer than the camera's height over the highest ground (groundTop), and
+ * the share is small enough that a frame corrected to a camera come down
+ * since keeps its ground in front of the plane (log depth discards what's
+ * nearer: czm_writeLogDepth); Cesium still takes a nearer near from what it
+ * draws, and log depth's precision only gains.  Back to Cesium's own
+ * otherwise.
+ *
+ * @param {object} body
+ * @param {object} config Its CESIUM_BODIES entry
+ * @param {?number} share Of the height over the highest ground; none for
+ *   Cesium's own near
+ */
+export function applyNear(body, config, share) {
+  const {scene} = body.widget
+  const frustum = scene.camera.frustum
+  body.cesiumNear ??= frustum.near
+  let near = body.cesiumNear
+  if (share > 0 && Number.isFinite(config?.terrainTopM)) {
+    const height = scene.camera.positionCartographic?.height
+    if (Number.isFinite(height)) {
+      near = Math.max(near, share * (height - groundTop(scene, config.terrainTopM)))
+    }
+  }
+  frustum.near = near
+}
+
+
+/**
+ * The highest ground a globe drew in its last frame, from its tiles' bounds
+ * (private reads, as tilesDrawable's), never over the body's highest: low
+ * down, under the body's highest ground, the near plane can still rise over
+ * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 240 m at a tenth), and
+ * past 0.5 m, where Cesium's far plane (DEFAULT_FAR at most, 5e8 m) over its
+ * near is under its 1e9 for one frustum.  A tile that comes into view with
+ * higher ground, or a tower on it (New York's), would have to reach most of
+ * the way up to the camera to cross the plane at a tenth.  The body's highest
+ * for a tileset (the Moon, Mars), or before a globe has drawn.
+ *
+ * @param {object} scene Cesium's
+ * @param {number} top The body's highest ground (terrainTopM), m
+ * @returns {number} m over the ellipsoid
+ */
+export function groundTop(scene, top) {
+  const tiles = scene.globe?._surface?._tilesToRender
+  if (!tiles?.length) {
+    return top
+  }
+  let highest = -Infinity
+  for (const tile of tiles) {
+    const h = tile.data?.tileBoundingRegion?.maximumHeight
+    if (!Number.isFinite(h)) {
+      return top
+    }
+    highest = Math.max(highest, h)
+  }
+  return Math.min(top, highest)
 }
 
 

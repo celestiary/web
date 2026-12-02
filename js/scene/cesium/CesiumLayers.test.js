@@ -7,8 +7,8 @@ import {MeterCadence} from '../meterReadback.js'
 import CesiumLayers, {
   BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
 } from './CesiumLayers.js'
-import GuestPages, {guestWait} from './guestPages.js'
-import {SHOW_REFINING_SHARE, sunlitShader, tilesDrawable} from './cesiumBody.js'
+import GuestPages, {guestNear, guestOverscan, guestWait} from './guestPages.js'
+import {SHOW_REFINING_SHARE, applyNear, groundTop, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -842,6 +842,114 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     expect(post()).toBeCloseTo(L.guestWaitUncorrectedMs, 6)
   })
 
+  describe('overscanned, when frames never wait', () => {
+    const fov = 2 * Math.atan(Math.tan(45 * Math.PI / 360) * 1.6)
+    const overscanSetup = () => {
+      const s = setup()
+      const {L} = s
+      L._viewOf = () => ({size: [480, 300], heightM: 2e7, position: [0, 0, 3 * R], fov, detail: 1})
+      const posted = []
+      const body = {
+        name: 'earth', status: 'ready', remote: true, iframe: {style: {}}, waiting: null, holdUntil: 0,
+        receiver: {post: (msg) => posted.push(msg)},
+      }
+      L.bodies.earth = body
+      return {...s, body, posted}
+    }
+    // A projection's x and y scales, column-major.
+    const scales = (P) => [P[0], P[5]]
+
+    it('is off by default, and on by default with ?cesiumWait=0, and off without the correction', () => {
+      const {L} = overscanSetup()
+      expect(L.guests.overscan()).toBe(1)
+      L.guestWaitMs = 0
+      expect(L.guests.overscan()).toBe(1.25)
+      L.guests.overscanParam = 1
+      expect(L.guests.overscan()).toBe(1)
+      L.guests.overscanParam = 1.5
+      L.guestWaitMs = 30
+      expect(L.guests.overscan()).toBe(1.5)
+      L.guestReproject = false
+      expect(L.guests.overscan()).toBe(1)
+    })
+
+    it('raises the guest\'s near plane by default with ?cesiumWait=0 only, and not without the correction', () => {
+      const {L, node, posted} = overscanSetup()
+      expect(L.guests.nearShare()).toBe(0)
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[0].view.nearShare).toBe(null)
+      L.guestWaitMs = 0
+      expect(L.guests.nearShare()).toBe(0.1)
+      L.bodies.earth.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[1].view.nearShare).toBe(0.1)
+      L.guests.nearParam = 0
+      expect(L.guests.nearShare()).toBe(0)
+      L.guests.nearParam = 0.25
+      L.guestWaitMs = 30
+      expect(L.guests.nearShare()).toBe(0.25)
+      L.guestReproject = false
+      expect(L.guests.nearShare()).toBe(0)
+    })
+
+    it('posts a field a quarter wider in its tangents, at the camera\'s detail', () => {
+      const {L, node, posted} = overscanSetup()
+      L.guestWaitMs = 0
+      L.guests.postViews([{name: 'earth', node}])
+      const {view} = posted[0]
+      expect(Math.tan(view.fov / 2)).toBeCloseTo(1.25 * Math.tan(fov / 2), 12)
+      expect(view.detail).toBeCloseTo(1 / 1.25, 12)
+      // Not overscanned: as it came.
+      L.guestWaitMs = 30
+      L.bodies.earth.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[1].view.fov).toBe(fov)
+      expect(posted[1].view.detail).toBe(1)
+    })
+
+    it('takes a frame drawn on time back to the camera\'s field, its depth untouched', () => {
+      const {L, node, body, posted} = overscanSetup()
+      L.guestWaitMs = 0
+      L.guests.postViews([{name: 'earth', node}])
+      const {viewId} = posted[0]
+      // Cesium's projection for the posted (wider) field, near 0.1 m.
+      const y = 1 / (Math.tan(posted[0].view.fov / 2) / 1.6)
+      const P = [y / 1.6, 0, 0, 0, 0, y, 0, 0, 0, 0, -1.0000002, -1, 0, 0, -0.2, 0]
+      const end = {type: 'netgl:frame-end', viewId, viewMatrix: L._ecefViewMatrix('earth', node), projectionMatrix: P}
+      const C = L.guests._correction(netgl, body, viewId, end)
+      // C·P is the camera's projection: its scales, P's near and far.
+      const ix = [0, 1, 2, 3]
+      const CP = ix.flatMap((c) => ix.map((r) => ix.reduce((s, k) => s + (C[(k * 4) + r] * P[(c * 4) + k]), 0)))
+      const camera = L._ecefProjection(P)
+      expect(scales(CP)[0]).toBeCloseTo(camera[0], 9)
+      expect(scales(CP)[1]).toBeCloseTo(camera[5], 9)
+      expect(CP[10]).toBeCloseTo(P[10], 9)
+      expect(CP[14]).toBeCloseTo(P[14], 9)
+      // On time: not counted as a late frame corrected.
+      expect(body.corrected ?? 0).toBe(0)
+    })
+
+    it('scales a frame it can\'t correct (several frusta) to the camera\'s field, and nothing else', () => {
+      const {L, node, body, posted} = overscanSetup()
+      L.guestWaitMs = 0
+      L.guests.postViews([{name: 'earth', node}])
+      const {viewId} = posted[0]
+      L.guests._tick++
+      const C = L.guests._correction(netgl, body, viewId, {type: 'netgl:frame-end', viewId})
+      const k = Math.tan(posted[0].view.fov / 2) / Math.tan(fov / 2)
+      expect(C[0]).toBeCloseTo(k, 9)
+      expect(C[5]).toBeCloseTo(k, 9)
+      expect([C[10], C[15], C[12], C[13], C[14]]).toEqual([1, 1, 0, 0, 0])
+      expect(body.uncorrectable).toBe(1)
+      // Not overscanned, such a frame is drawn as it came, as before.
+      L.guestWaitMs = 30
+      body.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      L.guests._tick++
+      expect(L.guests._correction(netgl, body, posted[1].viewId, {type: 'netgl:frame-end', viewId: posted[1].viewId})).toBe(null)
+    })
+  })
+
   it('the lights part is \'emission\' (GUEST_VERSION 3) or \'lights\' (before)', () => {
     const fbs = new Map()
     const L = withGuests(new CesiumLayers({renderer: {properties: {get: (rt) => ({__webglFramebuffer: fbs.get(rt)})}}}))
@@ -1012,6 +1120,68 @@ describe('a guest page\'s ground height at a landing place', () => {
     L.active = []
     expect(await L.requestGroundHeight(node, 0, 0)).toBe(null)
     expect(posted).toHaveLength(0)
+  })
+})
+
+
+describe('?cesiumNear', () => {
+  it('takes a share from 0 to 1, and nothing else', () => {
+    expect(guestNear('0.5')).toBe(0.5)
+    expect(guestNear('0')).toBe(0)
+    expect(guestNear(null)).toBe(null)
+    expect(guestNear('')).toBe(null)
+    expect(guestNear('2')).toBe(null)
+    expect(guestNear('-1')).toBe(null)
+    expect(guestNear('far')).toBe(null)
+  })
+})
+
+
+describe('applyNear', () => {
+  const bodyAt = (height) => ({widget: {scene: {camera: {frustum: {near: 0.1}, positionCartographic: {height}}}}})
+  const earth = {terrainTopM: 9000}
+
+  it('raises Cesium\'s near to a share of the height over the highest ground, and puts it back', () => {
+    const body = bodyAt(300e3)
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(29100)
+    applyNear(body, earth, null)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+  })
+
+  it('takes the highest ground the globe drew, under the body\'s highest', () => {
+    const scene = (heights) => ({globe: {_surface: {_tilesToRender: heights.map((maximumHeight) =>
+      ({data: {tileBoundingRegion: {maximumHeight}}}))}}})
+    expect(groundTop(scene([200, 600]), 9000)).toBe(600)
+    expect(groundTop(scene([9500]), 9000)).toBe(9000)
+    expect(groundTop(scene([]), 9000)).toBe(9000)
+    expect(groundTop(scene([200, undefined]), 9000)).toBe(9000)
+    expect(groundTop({}, 22000)).toBe(22000)
+    const body = bodyAt(3000)
+    Object.assign(body.widget.scene, scene([600]))
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(240)
+  })
+
+  it('never lowers it: under the highest ground it stays Cesium\'s', () => {
+    const body = bodyAt(377)
+    applyNear(body, earth, 0.5)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+    applyNear(body, {}, 0.5)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+  })
+})
+
+
+describe('?cesiumOverscan', () => {
+  it('takes a factor from 1 to 3, and nothing else', () => {
+    expect(guestOverscan('1.25')).toBe(1.25)
+    expect(guestOverscan('1')).toBe(1)
+    expect(guestOverscan(null)).toBe(null)
+    expect(guestOverscan('')).toBe(null)
+    expect(guestOverscan('0.5')).toBe(null)
+    expect(guestOverscan('4')).toBe(null)
+    expect(guestOverscan('wide')).toBe(null)
   })
 })
 

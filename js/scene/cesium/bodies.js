@@ -61,6 +61,12 @@ export const ATMOSPHERE_SHELL_SCALE = 1.025
 // Olympus Mons (~22 km above Mars's datum).
 const TERRAIN_SHELL_SCALE = 1.01
 
+/*
+ * `terrainTopM`: the highest ground over the body's ellipsoid, metres, so
+ * nothing Cesium draws is nearer than the camera's height over it
+ * (cesiumBody.js applyView, a view's `nearShare`).
+ */
+
 export const CESIUM_BODIES = {
   earth: {
     ellipsoid: 'WGS84',
@@ -68,6 +74,7 @@ export const CESIUM_BODIES = {
     // Celestiary's atmosphere pass, over Cesium's lit surface.
     atmosphere: false,
     shellScale: TERRAIN_SHELL_SCALE,
+    terrainTopM: 9000,
     albedoFloor: 0.05,
     // The globe's base imagery, the simulation date's month: tiles cut from
     // the Blue Marble mosaics celestiary's own Earth texture is from
@@ -109,6 +116,7 @@ export const CESIUM_BODIES = {
     radii: [1737400, 1737400, 1737400],
     atmosphere: false,
     shellScale: TERRAIN_SHELL_SCALE,
+    terrainTopM: 11000,
     // Cesium Moon Terrain (ion).
     ionTileset: 2684829,
     // Its night side is lit by earthshine (sunlitShader, encoding.js
@@ -142,6 +150,7 @@ export const CESIUM_BODIES = {
     radii: [3396190, 3396190, 3376200],
     atmosphere: false,
     shellScale: TERRAIN_SHELL_SCALE,
+    terrainTopM: 22000,
     // Cesium Mars (ion).
     ionTileset: 3644333,
     nightFloor: 0.02,

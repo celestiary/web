@@ -259,6 +259,27 @@ tried and dropped.
   test what input does to a held frame, move the camera in a task after
   `renderLoop` returns with `_frameHeld` set (the slip of the ground under
   the clouds, design/CesiumGuest.md phase 2).
+- **Late frames by Cesium's depth: `yarn cesium-guest-late`**
+  ([design/CesiumGuest.md, late frames measured](design/CesiumGuest.md#phase-2-late-frames-corrected)).
+  On the guest page only, the tiles frozen: each `--moves` (`yaw:5`,
+  `fwd:200`, `yawfwd:3:500`, ...) composes the held frame at the moved pose
+  and compares its exact depth with the guest's own frame there (relative
+  error over the middle, and the pixels a move uncovers), and `--live deg`
+  turns the camera with `?cesiumWait=0` and checks every frame against the
+  ellipsoid's depth (no ion, so the ground is the ellipsoid).  The full
+  frame's colour can't tell a misplaced frame from different tiles (the
+  `--pan` check's 3.53 at 12 km was that); depth can.  `--fine f` scales
+  the views' detail for tiles as small as ion's terrain low down: at the
+  default the ellipsoid's tiles reach so far past the field that a 10° turn
+  uncovers nothing.  `--zoom km` (with `--view earth-zoom`) dollies the
+  camera out to `km` and back through the app's wheel path with
+  `?cesiumWait=0`, and gives each frame's composition (corrected, refused,
+  several frusta), its guest frame's age, and Cesium's ground against the
+  ellipsoid's at the camera (depth, coverage, the limb in pixels, where the
+  uncovered ground is), and the guest's frusta by height; `--near 0` is
+  Cesium's own near plane, as before #409, `--unbounded` gives the guest's
+  Cesium several frusta, as the M2's were.  Several minutes a run; `--fine
+  0.1` with `--live` far longer (every tile streaming on SwiftShader).
 - **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
   `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth
   texture with its near and log range, on the guest page or the page, and

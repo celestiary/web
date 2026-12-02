@@ -28,6 +28,17 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
+    // How much wider than the camera's a field the guest's Cesium draws
+    // (overscan): ?cesiumOverscan=k, or OVERSCAN_NO_WAIT when it never
+    // waits; null for the default.
+    this.overscanParam = guestOverscan(params.get('cesiumOverscan'))
+    // The guest's Cesium's near plane, as a share of the camera's height
+    // over the highest ground (nearShare): ?cesiumNear=s, 0 for Cesium's
+    // own; null for the default.
+    this.nearParam = guestNear(params.get('cesiumNear'))
+    // The frame scales of the views posted overscanned, by id (postViews,
+    // _correction): the last OVERSCAN_VIEWS_N.
+    this._overscanned = new Map()
     // When a body's layer comes on (tilesDrawable): by default once nothing
     // in view is a hole, the finer tiles and ion's detail coming in after
     // (on the M2 at 377 m, at once, where waiting for the detail took ~50 s);
@@ -346,6 +357,8 @@ export default class GuestPages {
       body.nightInView = body.parts === true && L._nightInView(body, name, node, view)
       body.postedLights = L._lightsShow(body)
       const viewId = ++this._viewId
+      this._overscan(view, viewId)
+      view.nearShare = this.nearShare() || null
       body.waiting = viewId
       body.posted = viewId
       body.postedTick = this._tick
@@ -523,22 +536,121 @@ export default class GuestPages {
     if (!this.layers.guestReproject || !body.node) {
       return null
     }
-    if (viewId === body.posted && body.postedTick === this._tick) {
+    // A frame drawn overscanned (_overscan) is never drawn as it came: on
+    // time it still needs its field taken back to the camera's.
+    const scales = this._overscanned.get(viewId) ?? null
+    const onTime = viewId === body.posted && body.postedTick === this._tick
+    if (onTime && !scales) {
       return null
     }
     if (!end.viewMatrix || !end.projectionMatrix) {
       // Late, and nothing to correct it from: several frusta, or an older
-      // guest page.
-      body.uncorrectable = (body.uncorrectable ?? 0) + 1
-      return null
+      // guest page.  Overscanned, its field at least is the camera's.
+      if (!onTime) {
+        body.uncorrectable = (body.uncorrectable ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
     const correction = this._toCamera(netgl, body, end)
     if (!correction) {
-      body.refused = (body.refused ?? 0) + 1
-      return null
+      if (!onTime) {
+        body.refused = (body.refused ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
-    body.corrected = (body.corrected ?? 0) + 1
+    if (!onTime) {
+      body.corrected = (body.corrected ?? 0) + 1
+    }
     return correction
+  }
+
+
+  /**
+   * How much wider a field than the camera's each guest page's Cesium
+   * draws, as a factor on the tangent of its half-angles (overscan;
+   * design/CesiumGuest.md, phase 2): ?cesiumOverscan, or OVERSCAN_NO_WAIT
+   * when frames never wait (?cesiumWait=0), where every frame is late.  A
+   * late frame corrected to the camera is exact where Cesium drew
+   * (design/CesiumGuest.md, "late frames, measured"), but Cesium culled its
+   * tiles to the field it was drawn for: a turn since uncovers a strip at
+   * the leading edge with no ground in it, which the next frame fills.
+   * Drawn wider, the strip is in the frame.  1 (none) without the
+   * correction, which takes the field back to the camera's.
+   *
+   * @returns {number} 1 or more
+   */
+  overscan() {
+    if (!this.layers.guestReproject) {
+      return 1
+    }
+    return this.overscanParam ?? (this.layers.guestWaitMs === 0 ? OVERSCAN_NO_WAIT : 1)
+  }
+
+
+  /**
+   * The guest's Cesium's near plane, as a share of the camera's height over
+   * the body's highest ground (cesiumBody.js applyNear), or 0 for Cesium's
+   * own, 0.1 m at any height: ?cesiumNear, or NEAR_SHARE_NO_WAIT when
+   * frames never wait (?cesiumWait=0), where every frame is late.  A late
+   * frame's correction rebuilds its vertices from their clip coordinates,
+   * whose depth carries a move to about float32 × distance / (2 near): with
+   * Cesium's 0.1 m, zooming out of the atmosphere and back moved the camera
+   * past that (refused) or, from high up, split Cesium's frame into several
+   * frusta (uncorrectable), and the frame was drawn where it had been
+   * (design/CesiumGuest.md, "Zooming out and back").  0 without the
+   * correction.
+   *
+   * @returns {number} 0 or more
+   */
+  nearShare() {
+    if (!this.layers.guestReproject) {
+      return 0
+    }
+    return this.nearParam ?? (this.layers.guestWaitMs === 0 ? NEAR_SHARE_NO_WAIT : 0)
+  }
+
+
+  /**
+   * Widen a view to be posted by overscan(), and note the frame's scales
+   * for its correction (_correction): its field's tangents times the
+   * factor, and its detail over it, so Cesium picks tiles for the pixels it
+   * is composed at (its screen-space error is per unit of the field's
+   * tangent).  The frame is composed at the camera's field: the
+   * correction's projection is the camera's (CesiumLayers._ecefProjection),
+   * and a frame drawn on time, or one it can't correct, gets the scale
+   * alone (_rescale), which is exact for any frustum.
+   *
+   * @param {object} view CesiumLayers._viewOf's, posted
+   * @param {number} viewId
+   */
+  _overscan(view, viewId) {
+    const k = this.overscan()
+    if (!(k > 1) || !Number.isFinite(view.fov) || !view.size) {
+      return
+    }
+    view.fov = 2 * Math.atan(k * Math.tan(view.fov / 2))
+    view.detail = (view.detail ?? 1) / k
+    // The frame's projection's scales: Cesium's fov spans the wider side.
+    const aspect = view.size[0] / Math.max(1, view.size[1])
+    const tanY = Math.tan(view.fov / 2) / Math.max(1, aspect)
+    this._overscanned.set(viewId, {x: 1 / (tanY * aspect), y: 1 / tanY})
+    if (this._overscanned.size > OVERSCAN_VIEWS_N) {
+      this._overscanned.delete(this._overscanned.keys().next().value)
+    }
+  }
+
+
+  /**
+   * The correction that takes an overscanned frame's field to the
+   * camera's and nothing else: a scale of clip x and y, which leaves its
+   * depth as Cesium wrote it, for any near and far (several frusta too).
+   *
+   * @param {{x: number, y: number}} scales The frame's projection's
+   * @returns {Array<number>}
+   */
+  _rescale({x, y}) {
+    const p = this.layers._ecefProjection(IDENTITY)
+    return [p[0] / x, 0, 0, 0, 0, p[5] / y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   }
 
 
@@ -713,6 +825,10 @@ export default class GuestPages {
       refused: b.refused ?? 0,
       uncorrectable: b.uncorrectable ?? 0,
       correctedDraws: b.receiver?.replay?.reprojectStats?.correctedDraws ?? 0,
+      // Frames that drew a kept picture, not re-corrected (afterDrain), and
+      // the field drawn wider than the camera's (overscan).
+      kept: b.steps.kept ?? 0,
+      overscan: this.overscan(),
     }))
   }
 
@@ -811,6 +927,63 @@ const GROUND_REPLY_MS = 1000
 
 // The largest entry of a correction the shader is given (_correction).
 const MAX_CORRECTION = 1e4
+
+
+/**
+ * @param {?string} param ?cesiumOverscan's value
+ * @returns {?number} The overscan it asks for, 1 (none) or more; null when
+ *   none or not a number (the default then: GuestPages.overscan)
+ */
+export function guestOverscan(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const k = Number(param)
+  return Number.isFinite(k) && k >= 1 && k <= OVERSCAN_MAX ? k : null
+}
+
+
+/**
+ * @param {?string} param ?cesiumNear's value
+ * @returns {?number} The near plane's share of the height over the highest
+ *   ground it asks for, 0 (Cesium's own) to 1; null when none or not a number
+ *   (the default then: GuestPages.nearShare)
+ */
+export function guestNear(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const s = Number(param)
+  return Number.isFinite(s) && s >= 0 && s <= 1 ? s : null
+}
+
+
+// The near plane's share of the camera's height over the highest ground when
+// frames never wait (GuestPages.nearShare).  Log depth discards what's nearer
+// than the near plane (czm_writeLogDepth), and a late frame corrected to a
+// camera that came down since has its ground nearer than when drawn: at a
+// half, a frame drawn at 80 km composed at 40 km lost a fifth of its ground
+// (design/CesiumGuest.md, "Zooming out and back").  A tenth keeps a frame
+// whole to a camera come down to a seventh of its height (a point of the
+// ground at a distance d is at least d cos θ along the view axis, θ its angle
+// off it, under 45° at the corners of a 45° field overscanned on 16:10), and
+// a correction's largest entry, about the move over twice the near plane,
+// is 5 × (the heights' ratio − 1).
+const NEAR_SHARE_NO_WAIT = 0.1
+
+
+// The overscan when frames never wait (GuestPages.overscan): a field whose
+// half-angles' tangents are a quarter wider, about 6° more each side at
+// celestiary's 45° field on a 16:10 screen, where a drag low down turns
+// 0.29° a pixel (dragControls.js) and a frame's lag at 300 px/s is ~6°.
+// It costs Cesium k² the tiles drawn (1.56×), at the camera's detail.
+const OVERSCAN_NO_WAIT = 1.25
+// The widest ?cesiumOverscan taken.
+const OVERSCAN_MAX = 3
+// How many posted views' overscan scales are kept (_overscanned): views a
+// frame being drained can be for.
+const OVERSCAN_VIEWS_N = 64
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 
 /**
