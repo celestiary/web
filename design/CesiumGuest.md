@@ -719,8 +719,8 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   frame is drawn with the guest's last frame in, corrected to the camera,
   and the next view goes when that one is in, so the two pages run at
   their own rates (it read as the default before 2026-12-01).  The edges a
-  corrected frame leaves uncovered are the open problem it leaves (RFC 0003
-  §4.5).
+  corrected frame leaves uncovered (RFC 0003 §4.5) are drawn into it there
+  since 2026-12-02 (overscan, below).
 - **The day frame is kept while a view has night lights.**  A view's two
   parts are two frame-ends, which can land in two drains when the wait runs
   out between them, and a re-run of the second re-runs the lights alone:
@@ -786,6 +786,103 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   pose on every held frame; now 0, and Cesium's ground matches its in-step
   truth on all 31 frames.  The checks never moved the camera from an event,
   which is why they didn't see it.
+- **Late frames, measured: the correction is exact; what jumps is the
+  strip** (2026-12-02).  With `?cesiumWait=0` on the M2, at 377 m over
+  Australia, rotating the camera: "the clouds and surface now jump and tear
+  with each other", guest frames 47 to 83 ms late, nearly all corrected,
+  1% uncorrectable.  A jump at each new guest frame looked like an inexact
+  correction that each new frame snapped back.  `yarn cesium-guest-late`
+  (`tools/cesium-guest/late.mjs`) measures it by Cesium's exact depth, read
+  back from the depth texture the replay drew (`depthOf`), not by the full
+  frame's colour, which can't tell a misplaced frame from other tiles: the
+  `--pan` check's 3.53 at 12 km below was that, and the same turn by depth
+  is 2 × 10⁻⁷.  Headless, 480 × 300, the ellipsoid and the Blue Marble (no
+  ion), the tiles frozen; the guest held, its frame of pose A composed at
+  B, against its own frame of B (median relative error of the depth over
+  the middle 70%):
+
+  | move from A to B | 377 m | 3 km | 12 km | as it came (377 m) |
+  |---|---|---|---|---|
+  | turn 0.5° / 2° / 5° / 10° | 2.5 × 10⁻⁷ | 5.8 × 10⁻⁷ | 2.1 × 10⁻⁷ | 0.0056 / 0.023 / 0.056 / 0.11 |
+  | forward 10 m / 50 m | 1.7 × 10⁻⁶ / 9 × 10⁻⁶ | | | 0.0043 / 0.021 |
+  | forward 200 m | 6.6 × 10⁻⁵ | 4.2 × 10⁻⁵ | 3.7 × 10⁻⁵ | 0.079 |
+  | forward 1 km / 1.9 km | 5.5 × 10⁻⁴ / 1.4 × 10⁻³ | 4.7 × 10⁻⁴ / 1.6 × 10⁻³ | 1.2 × 10⁻⁴ / 3.5 × 10⁻⁴ | 0.30 / 0.45 |
+  | right 50 m / 500 m; up 100 m | 4 × 10⁻⁸ / 2.5 × 10⁻⁶; 4.5 × 10⁻⁷ | | | 2.3 × 10⁻⁴; 0.21 |
+
+  Read against the four ways it could have been inexact:
+  - *A draw that escapes the correction* would leave some of the ground
+    still on screen while the rest moves: the turns are exact to float32
+    everywhere, and with a grid imagery layer over the ground (Cesium's
+    `GridImageryProvider`, for edges a lateral error would show in) the
+    corrected frame's colour matches the truth's to 0.001 of a level for
+    turns of 2° to 10°.
+  - *The wrong "before"* (the frame-end's view not the one drawn, a frame
+    off, the turn with Earth below 30 km) would be an error the same size
+    everywhere: there is none, and live (below) with the clock running.
+  - *float32* grows with the move, as it should (a move t scales C's z and w
+    columns by t / 2 near): 10⁻³ at 1.9 km, the largest move the 10⁴ limit
+    lets through, is under a tenth of a pixel across the ground at 480 px
+    (by the depth's gradient); a frame's lag low down moves the camera tens
+    to hundreds of metres.
+  - *The host*: live, with `?cesiumWait=0`, the clock running, the tiles
+    streaming and the camera turned 2° and moved 20 m a frame, every frame,
+    a new guest frame or the last one re-run, read back within 3 to 5 ×
+    10⁻⁴ of the ellipsoid's own depth for that frame's camera (Cesium's
+    tessellation: a still frame reads the same), and the whole composite
+    (clouds, atmosphere and all) at 14 poses matched the same poses in step
+    by a mean of 2.6 levels, falling under 0.5 as the volumetric clouds'
+    history settled, with no pixel more than 16 apart and nothing that
+    follows the new frames.  `body.lastView` (the exact depth's near and
+    far) is always the frame drained, and with one view in flight a drain
+    has one frame.
+
+  What is left is what the correction can't do: Cesium culled its tiles to
+  the field it drew, so a turn since leaves a strip at the leading edge
+  with no ground in it, celestiary's own surface hidden there, the sky's
+  haze and the clouds drawn over nothing, until the next guest frame fills
+  it.  With tiles as small as ion's terrain gives low down (`--fine 0.1`:
+  the ellipsoid's at the default reach so far past the field that a 10°
+  turn uncovers nothing), the strip a turn uncovers, of the ground in view:
+  5°, 1.1%; 10°, 10%; 20°, 40%.  A drag turns 0.29° a pixel
+  (`dragControls.js`), so 300 px/s over a lag of 65 to 80 ms is 6 to 7°,
+  and the strip opens and shuts with every guest frame.  Not seen on the M2
+  itself; that it's what jumps there is the preview's to say.
+- **Overscan when frames never wait** (`GuestPages.overscan`).  The guest's
+  Cesium draws a field whose half-angles' tangents are 1.25 times the
+  camera's (`_overscan`, on the posted view's `fov`), at the camera's detail
+  (its screen-space error divided by the factor), so a few degrees past each
+  edge are in the frame.  The frame is still composed at the camera's field:
+  a late frame's correction maps into the camera's projection already
+  (`_ecefProjection`), and a frame drawn on time, which wasn't corrected,
+  now is (its move the identity: 2.3 × 10⁻⁷ from the frame drawn without
+  overscan, by depth); one with nothing to correct it from (several
+  frusta) or refused gets the field's scale alone (`_rescale`), exact for any
+  frustum, where it was drawn as it came.  Headless with the fine tiles
+  (`--fine 0.1`), the ground uncovered by a turn of 5° went from 374 pixels
+  to 0, of 10° from 3,217 to 72, of 20° from 10,024 to 4,739; live
+  (`--fine 0.3 --live 5`: 5° a frame, each frame a frame late on
+  SwiftShader), the share of the ground uncovered from 0.7% a frame on
+  average to 0.13%, the worst frame's from 2.9% to 1.1%, the depth's error
+  unchanged (2 × 10⁻⁴, the tessellation's).  On by default with
+  `?cesiumWait=0` only; `?cesiumOverscan=k` sets it (1 for none) with any
+  wait; off without the correction.  It costs Cesium k² the tiles in view,
+  1.56×, on its own page.  `?perf=1`'s guest stats carry it (`overscan`),
+  and `kept`, the frames that drew a kept picture uncorrected (`afterDrain`:
+  a frame that can't re-run, or night lights whose day part came in a drain
+  before), which would jump as a stale frame does.
+- **Not fixed: a night view never waiting.**  A view's day and lights parts
+  are two posts, the lights rendered between them, so with `?cesiumWait=0`
+  a frame can drain the day part alone and the next the lights alone.  The
+  receiver's last batch is then the lights part, and every frame until the
+  next view's day part re-runs it over the kept day picture (`afterDrain`),
+  composed for the pose of the drain that had it, not this frame's: the
+  ground stands still on screen and jumps at each new day part, as the
+  strip does.  The wait hides it (a held frame waits for the last part).
+  Not measured (no night lights here without GIBS through Node), and not
+  the M2's case (14:26 local time).  A fix is portal-netgl's: a guest that
+  posts a view's parts in one batch (an `endFrame` that doesn't flush), or
+  a receiver that re-runs the last batch of each part; or celestiary's, a
+  frame that waits only for a lights part whose day part is in.
 
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
@@ -795,7 +892,10 @@ there (mean of each pixel's largest channel difference):
   2.07, 4,804 pixels by more than 16 (the disc's limb and terminator where
   they were);
 - at 12 km (`earth-12km`, the open ocean, little to see): corrected 3.53,
-  as it came 5.01.
+  as it came 5.01.  Not a residual of the correction: by depth
+  (`yarn cesium-guest-late`, above) the same turn is 2 × 10⁻⁷; the colour
+  of the whole frame counts the tiles chosen for another view and the
+  edges.
 The in-step frames still match the page's (0 pixels from orbit; at 12 km
 within one level).  Not checked here: the Moon and Mars (ion), and how it
 looks on a real GPU while tiles stream; the preview is where to look.

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import fs from 'node:fs'
-import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {chromium} from 'playwright'
+import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
 
 
 /**
@@ -75,15 +75,7 @@ VIEWS.nyc = '#sun/earth@40.5025,-74.0298,780m;t=9792.377067jd;cq=0.2348,-0.1201,
 // the sandbox refuses), taken from GitHub's raw files instead, kept here.
 const THREE_CDN = /^https:\/\/cdn\.jsdelivr\.net\/gh\/mrdoob\/three\.js@([0-9a-f]{40})\/(.*)$/
 const THREE_CACHE = path.join(os.tmpdir(), 'celestiary-three')
-const CHROMIUM_ARGS = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
-const MACHINE_CHROMIUM = '/opt/pw-browsers/chromium'
-const BLOCKED = /googletagmanager|gibs\.earthdata\.nasa\.gov|api\.cesium\.com|assets\.ion\.cesium\.com/
 const GIBS = /^https:\/\/gibs\.earthdata\.nasa\.gov\//
-const MIME = {
-  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css',
-  '.json': 'application/json', '.wasm': 'application/wasm', '.jpg': 'image/jpeg', '.png': 'image/png',
-  '.svg': 'image/svg+xml', '.glb': 'model/gltf-binary',
-}
 
 
 /**
@@ -138,32 +130,6 @@ function parseArgs(argv) {
     throw new Error(`--view is one of ${Object.keys(VIEWS).join(', ')}`)
   }
   return opts
-}
-
-
-/**
- * @param {string} root
- * @param {object} [options]
- * @param {boolean} [options.fallback] Answer a missing file with index.html
- *   (the app's routes), else 404 (slop-newyork's: its index.html is the app)
- * @returns {Promise<{port: number, close: Function}>} A static server with CORS open
- */
-async function serve(root, {fallback = true} = {}) {
-  const server = http.createServer((req, res) => {
-    const requested = path.join(root, decodeURIComponent(new URL(req.url, 'http://localhost').pathname))
-    const found = requested.startsWith(root) && fs.existsSync(requested) && fs.statSync(requested).isFile()
-    if (!found && !fallback) {
-      res.writeHead(404, {'access-control-allow-origin': '*'})
-      res.end()
-      return
-    }
-    const file = found ? requested : path.join(root, 'index.html')
-    res.writeHead(200, {'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
-      'access-control-allow-origin': '*'})
-    fs.createReadStream(file).pipe(res)
-  })
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
-  return {port: server.address().port, close: () => server.close()}
 }
 
 

@@ -28,6 +28,13 @@ export default class GuestPages {
       layers.guestWaitMs = wait
       layers.guestWaitUncorrectedMs = wait
     }
+    // How much wider than the camera's a field the guest's Cesium draws
+    // (overscan): ?cesiumOverscan=k, or OVERSCAN_NO_WAIT when it never
+    // waits; null for the default.
+    this.overscanParam = guestOverscan(params.get('cesiumOverscan'))
+    // The frame scales of the views posted overscanned, by id (postViews,
+    // _correction): the last OVERSCAN_VIEWS_N.
+    this._overscanned = new Map()
     // When a body's layer comes on (tilesDrawable): by default once nothing
     // in view is a hole, the finer tiles and ion's detail coming in after
     // (on the M2 at 377 m, at once, where waiting for the detail took ~50 s);
@@ -340,6 +347,7 @@ export default class GuestPages {
       body.nightInView = body.parts === true && L._nightInView(body, name, node, view)
       body.postedLights = L._lightsShow(body)
       const viewId = ++this._viewId
+      this._overscan(view, viewId)
       body.waiting = viewId
       body.posted = viewId
       body.postedTick = this._tick
@@ -517,22 +525,98 @@ export default class GuestPages {
     if (!this.layers.guestReproject || !body.node) {
       return null
     }
-    if (viewId === body.posted && body.postedTick === this._tick) {
+    // A frame drawn overscanned (_overscan) is never drawn as it came: on
+    // time it still needs its field taken back to the camera's.
+    const scales = this._overscanned.get(viewId) ?? null
+    const onTime = viewId === body.posted && body.postedTick === this._tick
+    if (onTime && !scales) {
       return null
     }
     if (!end.viewMatrix || !end.projectionMatrix) {
       // Late, and nothing to correct it from: several frusta, or an older
-      // guest page.
-      body.uncorrectable = (body.uncorrectable ?? 0) + 1
-      return null
+      // guest page.  Overscanned, its field at least is the camera's.
+      if (!onTime) {
+        body.uncorrectable = (body.uncorrectable ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
     const correction = this._toCamera(netgl, body, end)
     if (!correction) {
-      body.refused = (body.refused ?? 0) + 1
-      return null
+      if (!onTime) {
+        body.refused = (body.refused ?? 0) + 1
+      }
+      return scales && this._rescale(scales)
     }
-    body.corrected = (body.corrected ?? 0) + 1
+    if (!onTime) {
+      body.corrected = (body.corrected ?? 0) + 1
+    }
     return correction
+  }
+
+
+  /**
+   * How much wider a field than the camera's each guest page's Cesium
+   * draws, as a factor on the tangent of its half-angles (overscan;
+   * design/CesiumGuest.md, phase 2): ?cesiumOverscan, or OVERSCAN_NO_WAIT
+   * when frames never wait (?cesiumWait=0), where every frame is late.  A
+   * late frame corrected to the camera is exact where Cesium drew
+   * (design/CesiumGuest.md, "late frames, measured"), but Cesium culled its
+   * tiles to the field it was drawn for: a turn since uncovers a strip at
+   * the leading edge with no ground in it, which the next frame fills.
+   * Drawn wider, the strip is in the frame.  1 (none) without the
+   * correction, which takes the field back to the camera's.
+   *
+   * @returns {number} 1 or more
+   */
+  overscan() {
+    if (!this.layers.guestReproject) {
+      return 1
+    }
+    return this.overscanParam ?? (this.layers.guestWaitMs === 0 ? OVERSCAN_NO_WAIT : 1)
+  }
+
+
+  /**
+   * Widen a view to be posted by overscan(), and note the frame's scales
+   * for its correction (_correction): its field's tangents times the
+   * factor, and its detail over it, so Cesium picks tiles for the pixels it
+   * is composed at (its screen-space error is per unit of the field's
+   * tangent).  The frame is composed at the camera's field: the
+   * correction's projection is the camera's (CesiumLayers._ecefProjection),
+   * and a frame drawn on time, or one it can't correct, gets the scale
+   * alone (_rescale), which is exact for any frustum.
+   *
+   * @param {object} view CesiumLayers._viewOf's, posted
+   * @param {number} viewId
+   */
+  _overscan(view, viewId) {
+    const k = this.overscan()
+    if (!(k > 1) || !Number.isFinite(view.fov) || !view.size) {
+      return
+    }
+    view.fov = 2 * Math.atan(k * Math.tan(view.fov / 2))
+    view.detail = (view.detail ?? 1) / k
+    // The frame's projection's scales: Cesium's fov spans the wider side.
+    const aspect = view.size[0] / Math.max(1, view.size[1])
+    const tanY = Math.tan(view.fov / 2) / Math.max(1, aspect)
+    this._overscanned.set(viewId, {x: 1 / (tanY * aspect), y: 1 / tanY})
+    if (this._overscanned.size > OVERSCAN_VIEWS_N) {
+      this._overscanned.delete(this._overscanned.keys().next().value)
+    }
+  }
+
+
+  /**
+   * The correction that takes an overscanned frame's field to the
+   * camera's and nothing else: a scale of clip x and y, which leaves its
+   * depth as Cesium wrote it, for any near and far (several frusta too).
+   *
+   * @param {{x: number, y: number}} scales The frame's projection's
+   * @returns {Array<number>}
+   */
+  _rescale({x, y}) {
+    const p = this.layers._ecefProjection(IDENTITY)
+    return [p[0] / x, 0, 0, 0, 0, p[5] / y, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
   }
 
 
@@ -707,6 +791,10 @@ export default class GuestPages {
       refused: b.refused ?? 0,
       uncorrectable: b.uncorrectable ?? 0,
       correctedDraws: b.receiver?.replay?.reprojectStats?.correctedDraws ?? 0,
+      // Frames that drew a kept picture, not re-corrected (afterDrain), and
+      // the field drawn wider than the camera's (overscan).
+      kept: b.steps.kept ?? 0,
+      overscan: this.overscan(),
     }))
   }
 
@@ -805,6 +893,34 @@ const GROUND_REPLY_MS = 1000
 
 // The largest entry of a correction the shader is given (_correction).
 const MAX_CORRECTION = 1e4
+
+
+/**
+ * @param {?string} param ?cesiumOverscan's value
+ * @returns {?number} The overscan it asks for, 1 (none) or more; null when
+ *   none or not a number (the default then: GuestPages.overscan)
+ */
+export function guestOverscan(param) {
+  if (param === null || param === undefined || param.trim() === '') {
+    return null
+  }
+  const k = Number(param)
+  return Number.isFinite(k) && k >= 1 && k <= OVERSCAN_MAX ? k : null
+}
+
+
+// The overscan when frames never wait (GuestPages.overscan): a field whose
+// half-angles' tangents are a quarter wider, about 6° more each side at
+// celestiary's 45° field on a 16:10 screen, where a drag low down turns
+// 0.29° a pixel (dragControls.js) and a frame's lag at 300 px/s is ~6°.
+// It costs Cesium k² the tiles drawn (1.56×), at the camera's detail.
+const OVERSCAN_NO_WAIT = 1.25
+// The widest ?cesiumOverscan taken.
+const OVERSCAN_MAX = 3
+// How many posted views' overscan scales are kept (_overscanned): views a
+// frame being drained can be for.
+const OVERSCAN_VIEWS_N = 64
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]
 
 
 /**
