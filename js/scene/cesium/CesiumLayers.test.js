@@ -7,8 +7,8 @@ import {MeterCadence} from '../meterReadback.js'
 import CesiumLayers, {
   BING_LOGO_SELECTOR, bingShown, bodyGain, frameEncoding, meshRange, preloadNames, tilesReady,
 } from './CesiumLayers.js'
-import GuestPages, {guestOverscan, guestWait} from './guestPages.js'
-import {SHOW_REFINING_SHARE, sunlitShader, tilesDrawable} from './cesiumBody.js'
+import GuestPages, {guestNear, guestOverscan, guestWait} from './guestPages.js'
+import {SHOW_REFINING_SHARE, applyNear, groundTop, sunlitShader, tilesDrawable} from './cesiumBody.js'
 import {CESIUM_BODIES} from './bodies.js'
 import {pageDepth} from '../../cesium-guest/depth.js'
 import {addCredit, clearCredits, getCredits, hasCredit} from '../../credits.js'
@@ -873,6 +873,25 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
       expect(L.guests.overscan()).toBe(1)
     })
 
+    it('raises the guest\'s near plane by default with ?cesiumWait=0 only, and not without the correction', () => {
+      const {L, node, posted} = overscanSetup()
+      expect(L.guests.nearShare()).toBe(0)
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[0].view.nearShare).toBe(null)
+      L.guestWaitMs = 0
+      expect(L.guests.nearShare()).toBe(0.1)
+      L.bodies.earth.waiting = null
+      L.guests.postViews([{name: 'earth', node}])
+      expect(posted[1].view.nearShare).toBe(0.1)
+      L.guests.nearParam = 0
+      expect(L.guests.nearShare()).toBe(0)
+      L.guests.nearParam = 0.25
+      L.guestWaitMs = 30
+      expect(L.guests.nearShare()).toBe(0.25)
+      L.guestReproject = false
+      expect(L.guests.nearShare()).toBe(0)
+    })
+
     it('posts a field a quarter wider in its tangents, at the camera\'s detail', () => {
       const {L, node, posted} = overscanSetup()
       L.guestWaitMs = 0
@@ -1101,6 +1120,55 @@ describe('a guest page\'s ground height at a landing place', () => {
     L.active = []
     expect(await L.requestGroundHeight(node, 0, 0)).toBe(null)
     expect(posted).toHaveLength(0)
+  })
+})
+
+
+describe('?cesiumNear', () => {
+  it('takes a share from 0 to 1, and nothing else', () => {
+    expect(guestNear('0.5')).toBe(0.5)
+    expect(guestNear('0')).toBe(0)
+    expect(guestNear(null)).toBe(null)
+    expect(guestNear('')).toBe(null)
+    expect(guestNear('2')).toBe(null)
+    expect(guestNear('-1')).toBe(null)
+    expect(guestNear('far')).toBe(null)
+  })
+})
+
+
+describe('applyNear', () => {
+  const bodyAt = (height) => ({widget: {scene: {camera: {frustum: {near: 0.1}, positionCartographic: {height}}}}})
+  const earth = {terrainTopM: 9000}
+
+  it('raises Cesium\'s near to a share of the height over the highest ground, and puts it back', () => {
+    const body = bodyAt(300e3)
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(29100)
+    applyNear(body, earth, null)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+  })
+
+  it('takes the highest ground the globe drew, under the body\'s highest', () => {
+    const scene = (heights) => ({globe: {_surface: {_tilesToRender: heights.map((maximumHeight) =>
+      ({data: {tileBoundingRegion: {maximumHeight}}}))}}})
+    expect(groundTop(scene([200, 600]), 9000)).toBe(600)
+    expect(groundTop(scene([9500]), 9000)).toBe(9000)
+    expect(groundTop(scene([]), 9000)).toBe(9000)
+    expect(groundTop(scene([200, undefined]), 9000)).toBe(9000)
+    expect(groundTop({}, 22000)).toBe(22000)
+    const body = bodyAt(3000)
+    Object.assign(body.widget.scene, scene([600]))
+    applyNear(body, earth, 0.1)
+    expect(body.widget.scene.camera.frustum.near).toBe(240)
+  })
+
+  it('never lowers it: under the highest ground it stays Cesium\'s', () => {
+    const body = bodyAt(377)
+    applyNear(body, earth, 0.5)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
+    applyNear(body, {}, 0.5)
+    expect(body.widget.scene.camera.frustum.near).toBe(0.1)
   })
 })
 

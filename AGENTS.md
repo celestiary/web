@@ -271,8 +271,15 @@ tried and dropped.
   `--pan` check's 3.53 at 12 km was that); depth can.  `--fine f` scales
   the views' detail for tiles as small as ion's terrain low down: at the
   default the ellipsoid's tiles reach so far past the field that a 10° turn
-  uncovers nothing.  Several minutes a run; `--fine 0.1` with `--live` far
-  longer (every tile streaming on SwiftShader).
+  uncovers nothing.  `--zoom km` (with `--view earth-zoom`) dollies the
+  camera out to `km` and back through the app's wheel path with
+  `?cesiumWait=0`, and gives each frame's composition (corrected, refused,
+  several frusta), its guest frame's age, and Cesium's ground against the
+  ellipsoid's at the camera (depth, coverage, the limb in pixels, where the
+  uncovered ground is), and the guest's frusta by height; `--near 0` is
+  Cesium's own near plane, as before #409, `--unbounded` gives the guest's
+  Cesium several frusta, as the M2's were.  Several minutes a run; `--fine
+  0.1` with `--live` far longer (every tile streaming on SwiftShader).
 - **Cesium's depth in celestiary's context** (design/NewYorkPeer.md):
   `c.ui.layers._exactDepth(c.ui.layers.bodies.earth)` is the frame's depth
   texture with its near and log range, on the guest page or the page, and

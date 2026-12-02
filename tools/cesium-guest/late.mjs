@@ -35,6 +35,26 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  *   (no ion here, so the ground is the ellipsoid), and the share of the
  *   ground with no depth (uncovered).  Whether each frame drained a new
  *   guest frame or re-ran the last, corrected.
+ * - **zoom** (`--zoom km`): `?cesiumWait=0`, from the view (`--view
+ *   earth-zoom`, the M2's) the camera dollied straight out through the app's
+ *   wheel path (ThreeUi._applyAsymptoticZoom), its height times
+ *   `--zoom-rate` a frame (1.25: 377 m to 300 km and back in 60 frames, a
+ *   second at 60 fps), to `km` and back down, then `--hold` frames still;
+ *   the clock running or paused (`--clock run|pause`), the tiles streaming.
+ *   Per frame: the guest frame it showed (new or re-run), its age in frames
+ *   and the height it was drawn for, how it was composed (on time,
+ *   corrected, refused, uncorrectable, rescaled: GuestPages._correction),
+ *   and how far Cesium's ground is from the ellipsoid's at this frame's
+ *   camera, where celestiary draws its clouds and atmosphere: by Cesium's
+ *   exact depth when the frame has one frustum, and for every frame by
+ *   coverage (_cesiumRT's alpha against the ellipsoid's: the share of ground
+ *   uncovered, the share drawn over sky, and the limb's offset in pixels);
+ *   and the guest's own frusta by height.  `--post-every n` posts a view at
+ *   most every n frames, for guest frames as old as on a slower host;
+ *   `--near s` is `?cesiumNear=s` (GuestPages.nearShare; 0 for Cesium's
+ *   own near); `--unbounded` adds an external renderer with no bounds to the
+ *   guest's Cesium, whose frusta then reach its camera's far plane, as the
+ *   M2's frames from high up were (several frusta, uncorrectable).
  *
  * `--fine f` multiplies the views' detail (Cesium's screen-space error) by
  * f, for tiles as small as ion's terrain gives low down: the ellipsoid's at
@@ -46,13 +66,16 @@ import {BLOCKED, CHROMIUM_ARGS, MACHINE_CHROMIUM, serve} from './serve.mjs'
  * Usage: yarn cesium-guest-late [--view earth-377m|earth-3km|earth-12km]
  *                               [--moves yaw:2,fwd:200,yawfwd:3:500,...]
  *                               [--live deg] [--live-fwd m] [--frames n]
+ *                               [--zoom km] [--zoom-rate f] [--clock run|pause]
+ *                               [--post-every n] [--hold n] [--near s] [--unbounded]
  *                               [--fine f] [--overscan k] [--viewport WxH]
  *                               [--out file.json] [--docs dir] [--chromium path]
  *
  * Moves: `yaw:deg`, `pitch:deg`, `fwd:m`, `right:m`, `up:m` (camera axes),
  * `yawfwd:deg:m`.  It exits non-zero if a corrected frame's median error is
  * over 1e-3, or not under the uncorrected one's, or a live frame's over 2e-3
- * (the ellipsoid's tessellation leaves ~5e-4).
+ * (the ellipsoid's tessellation leaves ~5e-4), or more than a tenth of a
+ * zoom's frames were drawn where they had been (refused or uncorrectable).
  */
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -61,10 +84,13 @@ const VIEWS = {
   'earth-377m': '#sun/earth@-26.3439,133.7373,377m;t=9830.730137jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF',
   'earth-3km': '#sun/earth@-26.3439,133.7373,3km;t=9830.730137jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF',
   'earth-12km': '#sun/earth@25,-88,12km;t=2066.4167jd;cq=-0.3707,-0.4287,-0.0058,0.8239;fov=45deg;s=alpoU',
+  // The M2's zoom out of the atmosphere and back (design/CesiumGuest.md).
+  'earth-zoom': '#sun/earth@-26.3439,133.7373,377m;t=9830.731059jd;cq=0.1768,-0.3984,0.8294,0.3494;fov=45deg;s=alpoGLF',
 }
 const DEFAULT_MOVES = 'yaw:2,yaw:5,yaw:10,fwd:50,fwd:200,fwd:1000,right:200,up:100,yawfwd:3:500'
 const HELD_LIMIT = 1e-3
 const LIVE_LIMIT = 2e-3
+const ZOOM_STALE_SHARE = 0.1
 
 
 /**
@@ -73,13 +99,19 @@ const LIVE_LIMIT = 2e-3
  */
 function parseArgs(argv) {
   const opts = {view: 'earth-377m', moves: DEFAULT_MOVES, live: 0, liveFwd: 0, frames: 20, fine: 1, overscan: null,
+    zoom: 0, zoomRate: 1.25, clock: 'run', postEvery: 1, hold: 10, near: null, unbounded: false,
     viewport: [480, 300], out: null, docs: path.join(HERE, '..', '..', 'docs'),
     chromium: fs.existsSync(MACHINE_CHROMIUM) ? MACHINE_CHROMIUM : null}
-  const keys = {'--view': 'view', '--moves': 'moves', '--out': 'out', '--docs': 'docs', '--chromium': 'chromium'}
-  const numbers = {'--live': 'live', '--live-fwd': 'liveFwd', '--frames': 'frames', '--fine': 'fine', '--overscan': 'overscan'}
+  const keys = {'--view': 'view', '--moves': 'moves', '--out': 'out', '--docs': 'docs', '--chromium': 'chromium',
+    '--clock': 'clock'}
+  const numbers = {'--live': 'live', '--live-fwd': 'liveFwd', '--frames': 'frames', '--fine': 'fine', '--overscan': 'overscan',
+    '--zoom': 'zoom', '--zoom-rate': 'zoomRate', '--post-every': 'postEvery', '--hold': 'hold', '--near': 'near'}
   for (let i = 0; i < argv.length; i += 2) {
     const [key, value] = [argv[i], argv[i + 1]]
-    if (keys[key]) {
+    if (key === '--unbounded') {
+      opts.unbounded = true
+      i--
+    } else if (keys[key]) {
       opts[keys[key]] = value
     } else if (numbers[key]) {
       opts[numbers[key]] = Number(value)
@@ -92,7 +124,7 @@ function parseArgs(argv) {
   if (!VIEWS[opts.view]) {
     throw new Error(`--view is one of ${Object.keys(VIEWS).join(', ')}`)
   }
-  opts.moveList = opts.moves ? opts.moves.split(',').map(parseMove) : []
+  opts.moveList = opts.moves && !opts.zoom ? opts.moves.split(',').map(parseMove) : []
   return opts
 }
 
@@ -443,6 +475,247 @@ async function liveRun({deg, fwd, n}) {
 }
 
 
+/**
+ * In the page: the zoom run (the header).  The camera dollied straight out
+ * from where it is, its height times `rate` a frame, through the app's own
+ * wheel path (ThreeUi._applyAsymptoticZoom: the step's factor on the
+ * height, and the near plane), to `topM`, and back down at the same rate to
+ * where it started, then `hold` frames still.  Per frame: the height, which
+ * guest frame it showed (new or re-run), its age in frames and the height it
+ * was drawn for, how it was composed (GuestPages._correction's kinds), and
+ * how far Cesium's ground in the composed frame is from the ellipsoid's at
+ * this frame's camera, which is where celestiary draws its clouds and
+ * atmosphere: by Cesium's exact depth where the frame has it (one frustum),
+ * and for every frame by its coverage (_cesiumRT's alpha against the
+ * ellipsoid's), the share of the frame where they disagree, and the limb's
+ * offset in pixels, column by column.
+ *
+ * @param {{topM: number, rate: number, clock: string, postEvery: number, hold: number}} args
+ * @returns {Promise<object>}
+ */
+async function zoomRun({topM, rate, clock, postEvery, hold}) {
+  const {L, body, draw, readDepth} = window.lateKit
+  const {ui} = window.c
+  const cam = ui.camera
+  window.c.time.isPaused = clock !== 'run'
+  window.c.shared.targets.tween = null
+  L.guestWaitMs = 0
+  L.guestWaitUncorrectedMs = 0
+  const radii = [6378137, 6378137, 6356752.314245179]
+  const inv = radii.map((q) => 1 / (q * q))
+  // Where each pixel's ray meets the ellipsoid, along the view axis, from
+  // Cesium's camera for this frame's camera; NaN for none.
+  const ellipsoid = (w, h) => {
+    const {p, r, u, d} = L._ecefCamera('earth', body.node)
+    const sy = Math.tan(cam.fov * Math.PI / 360)
+    const sx = sy * w / h
+    const out = new Float64Array(w * h)
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const vx = (((2 * (i + 0.5)) / w) - 1) * sx
+        const vy = (((2 * (j + 0.5)) / h) - 1) * sy
+        let [A, B, C] = [0, 0, -1]
+        for (let k = 0; k < 3; k++) {
+          const dk = (r[k] * vx) + (u[k] * vy) + d[k]
+          A += dk * dk * inv[k]
+          B += 2 * p[k] * dk * inv[k]
+          C += p[k] * p[k] * inv[k]
+        }
+        const disc = (B * B) - (4 * A * C)
+        const t = (-B - Math.sqrt(disc)) / (2 * A)
+        out[(j * w) + i] = disc < 0 || !(t > 0) ? NaN : t
+      }
+    }
+    return out
+  }
+  const readAlpha = () => {
+    const rt = L._cesiumRT
+    const gl = ui.renderer.getContext()
+    ui.renderer.resetState()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ui.renderer.properties.get(rt).__webglFramebuffer)
+    const c = new Uint8Array(rt.width * rt.height * 4)
+    gl.readPixels(0, 0, rt.width, rt.height, gl.RGBA, gl.UNSIGNED_BYTE, c)
+    ui.renderer.resetState()
+    return {c, w: rt.width, h: rt.height}
+  }
+  // The height, from the eye's length over the ground's radius at the start.
+  const eye = new cam.position.constructor()
+  const distOf = () => eye.subVectors(cam.position, ui.controls.target).length()
+  const startH = body.heightM
+  const groundR = distOf() - startH
+  const heightOf = () => distOf() - groundR
+  let phase = 'up'
+  let still = 0
+  const keep = ui._keepAboveGround.bind(ui)
+  ui._keepAboveGround = () => {
+    const h = heightOf()
+    if (phase === 'up' && h >= topM) {
+      phase = 'down'
+    } else if (phase === 'down' && h <= startH * rate) {
+      phase = 'hold'
+    }
+    if (phase !== 'hold') {
+      // A wheel step: the distance scaled, then remapped onto the height.
+      const before = distOf()
+      eye.setLength(before * (phase === 'up' ? rate : 1 / rate))
+      cam.position.copy(ui.controls.target).add(eye)
+      ui._applyAsymptoticZoom(before)
+    } else {
+      still++
+    }
+    cam.updateMatrixWorld()
+    keep()
+  }
+  // Each view's frame and height when posted; ?postEvery holds views back,
+  // so the guest's frames are as many frames old as on a slower host.
+  const posted = new Map()
+  let k = 0
+  let lastPost = -Infinity
+  const postViews = L.guests.postViews.bind(L.guests)
+  L.guests.postViews = (drawn) => {
+    if (k - lastPost < postEvery && body.waiting === null) {
+      L.guests._tick++
+      return
+    }
+    const was = body.posted
+    postViews(drawn)
+    if (body.posted !== was) {
+      posted.set(body.posted, {k, h: body.heightM})
+      lastPost = k
+    }
+  }
+  // How each replayed frame was composed.
+  const correction = L.guests._correction.bind(L.guests)
+  let kinds = []
+  L.guests._correction = (netgl, b, viewId, end) => {
+    const n = [b.corrected ?? 0, b.uncorrectable ?? 0, b.refused ?? 0]
+    const out = correction(netgl, b, viewId, end)
+    const kind = (b.corrected ?? 0) > n[0] ? 'corrected' : (b.uncorrectable ?? 0) > n[1] ? 'uncorrectable' :
+      (b.refused ?? 0) > n[2] ? 'refused' : 'onTime'
+    kinds.push({viewId, kind, rescaled: Boolean(out) && kind !== 'corrected', frusta: end.viewMatrix ? 1 : 'several'})
+    return out
+  }
+  const rows = []
+  let shown = null
+  let last = null
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('no frames')), 900000)
+      ui._drawFrame = () => {
+        kinds = []
+        draw()
+        const drained = body.receiver.drainedViews.slice()
+        const key = drained.join(',')
+        const fresh = drained.length > 0 && key !== last
+        last = key
+        if (drained.length) {
+          shown = drained.at(-1)
+        }
+        const at = posted.get(shown)
+        const h = heightOf()
+        const kind = kinds.at(-1) ?? null
+        const row = {k, phase, h: Math.round(h), fresh, view: shown, age: at ? k - at.k : null,
+          drawnH: at ? Math.round(at.h) : null, kind: kind?.kind ?? null, rescaled: kind?.rescaled ?? null,
+          frusta: kind?.frusta ?? null}
+        const a = readAlpha()
+        const want = ellipsoid(a.w, a.h)
+        const depth = readDepth()
+        if (depth && depth.w === a.w && depth.h === a.h) {
+          const errs = []
+          for (let i = 0; i < want.length; i++) {
+            if (!Number.isNaN(want[i]) && !Number.isNaN(depth.d[i])) {
+              errs.push(Math.abs(depth.d[i] - want[i]) / want[i])
+            }
+          }
+          errs.sort((p, q) => p - q)
+          row.depthErr = errs.length ? +errs[errs.length >> 1].toExponential(2) : null
+        }
+        // Coverage: Cesium's ground (alpha) against the ellipsoid's.
+        let ground = 0
+        let uncovered = 0
+        let over = 0
+        const limb = []
+        // Where the uncovered ground is: ten bands, the frame's bottom first.
+        const bands = new Array(10).fill(0)
+        for (let x = 0; x < a.w; x++) {
+          let nWant = 0
+          let nHave = 0
+          for (let y = 0; y < a.h; y++) {
+            const i = (y * a.w) + x
+            const isWant = !Number.isNaN(want[i])
+            const isHave = a.c[(i * 4) + 3] > 0
+            nWant += isWant ? 1 : 0
+            nHave += isHave ? 1 : 0
+            ground += isWant ? 1 : 0
+            uncovered += isWant && !isHave ? 1 : 0
+            bands[Math.floor(y * 10 / a.h)] += isWant && !isHave ? 1 : 0
+            over += isHave && !isWant ? 1 : 0
+          }
+          if (nWant > 2 && nWant < a.h - 2) {
+            limb.push(Math.abs(nHave - nWant))
+          }
+        }
+        limb.sort((p, q) => p - q)
+        row.uncovered = +(uncovered / Math.max(1, ground)).toFixed(4)
+        row.over = +(over / (a.w * a.h)).toFixed(4)
+        row.limbPx = limb.length ? limb[limb.length >> 1] : null
+        row.uncBands = bands.map((n) => +(n / Math.max(1, ground)).toFixed(3))
+        rows.push(row)
+        k++
+        if (still >= hold) {
+          clearTimeout(timer)
+          resolve()
+        }
+      }
+    })
+  } finally {
+    ui._drawFrame = draw
+    ui._keepAboveGround = keep
+    L.guests.postViews = postViews
+    L.guests._correction = correction
+    window.c.time.isPaused = true
+  }
+  return {topM, rate, clock, postEvery, overscan: L.guests.overscan(), startH, rows, stats: L.guestStats()[0] ?? null}
+}
+
+
+/**
+ * The zoom run's rows summed up: by how each frame was composed, and by
+ * height.  A frame's misalignment is its limb's offset (px) where a limb is
+ * in view, and the share of the frame where Cesium's ground and the
+ * ellipsoid's disagree.
+ *
+ * @param {Array<object>} rows
+ * @returns {object}
+ */
+function summarizeZoom(rows) {
+  const stat = (xs) => {
+    const v = xs.filter((x) => Number.isFinite(x)).sort((p, q) => p - q)
+    return v.length ? {n: v.length, median: v[v.length >> 1], p90: v[Math.floor(v.length * 0.9)], max: v.at(-1)} : null
+  }
+  const group = (pick) => {
+    const out = {}
+    for (const r of rows) {
+      const key = pick(r)
+      out[key] ??= []
+      out[key].push(r)
+    }
+    return Object.fromEntries(Object.entries(out).map(([key, rs]) => [key, {
+      frames: rs.length, age: stat(rs.map((r) => r.age)),
+      ratio: stat(rs.map((r) => (r.drawnH ? Math.max(r.h / r.drawnH, r.drawnH / r.h) : null))),
+      limbPx: stat(rs.map((r) => r.limbPx)), mismatch: stat(rs.map((r) => r.uncovered + r.over)),
+      depthErr: stat(rs.map((r) => r.depthErr)),
+    }]))
+  }
+  const band = (h) => (h < 1e4 ? '<10km' : h < 1e5 ? '10-100km' : '>100km')
+  return {
+    byKind: group((r) => `${r.kind ?? 'none'}${r.rescaled ? '+rescaled' : ''}${r.fresh ? '' : ' (re-run)'}`),
+    byHeight: group((r) => band(r.h)),
+    frustaByHeight: group((r) => `${band(r.h)} ${r.frusta ?? 'none'}`),
+  }
+}
+
+
 /** Open the view on the guest page, settle, measure, report. */
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
@@ -464,6 +737,9 @@ async function main() {
     const params = new URLSearchParams({cesium: 'iframe', cesiumGuest: guest, cesiumWait: '60000'})
     if (opts.overscan) {
       params.set('cesiumOverscan', String(opts.overscan))
+    }
+    if (opts.near !== null) {
+      params.set('cesiumNear', String(opts.near))
     }
     await page.goto(`http://127.0.0.1:${app.port}/?${params}${VIEWS[opts.view]}`)
     await page.waitForFunction(() => window.c?.ui?.layers, null, {timeout: 600000})
@@ -521,6 +797,44 @@ async function main() {
       })
       report.live = await page.evaluate(liveRun, {deg: opts.live, fwd: opts.liveFwd, n: opts.frames + 2})
     }
+    if (opts.zoom) {
+      // Streaming, as live; the guest's frusta noted by its camera's height.
+      await guestFrame.evaluate((unbounded) => {
+        const scene = window.cesiumGuest.body.widget.scene
+        if (unbounded) {
+          // Something drawn with no bounds: Cesium's frusta then span its
+          // near to its camera's far plane (the M2's, by its counts).
+          const {Cesium} = window.cesiumGuest.body
+          scene.externalRenderers.add(new Cesium.ExternalRenderer({render: () => null}))
+        }
+        window.cesiumGuest.body.Cesium.RequestScheduler.maximumRequests = 50
+        window.zoomFrusta = []
+        scene.postRender.addEventListener(() => {
+          const list = scene.frustumCommandsList ?? []
+          window.zoomFrusta.push({h: scene.camera.positionCartographic.height,
+            frusta: list.map((f) => [+f.near.toPrecision(3), +f.far.toPrecision(3)]),
+            log: scene.logarithmicDepthBuffer, near: scene.camera.frustum.near, far: scene.camera.frustum.far})
+        })
+      }, opts.unbounded)
+      report.zoom = await page.evaluate(zoomRun, {topM: opts.zoom * 1000, rate: opts.zoomRate, clock: opts.clock,
+        postEvery: opts.postEvery, hold: opts.hold})
+      report.zoom.summary = summarizeZoom(report.zoom.rows)
+      const frusta = await guestFrame.evaluate(() => window.zoomFrusta)
+      // The guest's frusta by height: how many, and the first one's near.
+      const bins = {}
+      for (const f of frusta) {
+        const key = f.h < 1e3 ? '<1km' : f.h < 1e4 ? '1-10km' : f.h < 1e5 ? '10-100km' : '>100km'
+        bins[key] ??= {frames: 0, several: 0, maxFrusta: 0, nearest: Infinity, farthest: 0}
+        const b = bins[key]
+        b.frames++
+        b.several += f.frusta.length > 1 ? 1 : 0
+        b.maxFrusta = Math.max(b.maxFrusta, f.frusta.length)
+        b.nearest = Math.min(b.nearest, f.frusta[0]?.[0] ?? Infinity)
+        b.farthest = Math.max(b.farthest, f.frusta.at(-1)?.[1] ?? 0)
+      }
+      report.zoom.guestFrusta = {bins, log: frusta[0]?.log, cameraNear: frusta[0]?.near,
+        samples: frusta.filter((_, i) => i % 4 === 0).map((f) => [Math.round(f.h), f.frusta])}
+    }
     report.errors = errors.slice(0, 10)
     const fails = []
     for (const m of report.held?.moves ?? []) {
@@ -537,8 +851,17 @@ async function main() {
         break
       }
     }
+    const zoomStale = (report.zoom?.rows ?? []).filter((r) => r.kind === 'refused' || r.kind === 'uncorrectable')
+    if (zoomStale.length > ZOOM_STALE_SHARE * (report.zoom?.rows.length ?? 0)) {
+      fails.push(`${zoomStale.length} of ${report.zoom.rows.length} zoom frames drawn where they had been`)
+    }
     const rows = report.live?.rows.map((r) => `${r.fresh ? 'new' : 're'} ${r.median} ${r.uncovered}`)
-    const summary = {...report, live: report.live && {...report.live, rows}}
+    const zoomRows = report.zoom?.rows.map((r) => [r.k, r.phase, r.h, r.fresh ? 'new' : 're', `age ${r.age}`,
+      `drawn ${r.drawnH}`, r.kind, r.rescaled ? 'rescaled' : '', r.frusta, `depth ${r.depthErr ?? '-'}`,
+      `limb ${r.limbPx ?? '-'}px`, `unc ${r.uncovered}`, `over ${r.over}`,
+      r.uncovered > 0.01 ? `bands ${r.uncBands.join('/')}` : ''].join(' '))
+    const summary = {...report, live: report.live && {...report.live, rows},
+      zoom: report.zoom && {...report.zoom, rows: zoomRows}}
     console.log(JSON.stringify(summary, null, 1))
     if (opts.out) {
       fs.writeFileSync(opts.out, JSON.stringify(report, null, 1))

@@ -880,6 +880,66 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   and `kept`, the frames that drew a kept picture uncorrected (`afterDrain`:
   a frame that can't re-run, or night lights whose day part came in a drain
   before), which would jump as a stale frame does.
+- **Zooming out and back: Cesium's near plane** (2026-12-02).  With
+  `?cesiumWait=0` on the M2, turning at 377 m looked right, but zooming
+  quickly out of the atmosphere and back, Cesium's ground and celestiary's
+  clouds and atmosphere jumped apart; its counts over such a zoom: 3,547
+  frames corrected, 41 uncorrectable, none refused (42 with overscan off),
+  guest frames 59 ms late.  `yarn cesium-guest-late --zoom 300` measures it
+  (`--view earth-zoom`, the M2's view): the camera dollied out through the
+  app's wheel path, its height ×1.25 a frame, 377 m to 300 km and back in
+  59 frames, and each frame's Cesium ground against the ellipsoid's at
+  that frame's camera, where celestiary draws its clouds and atmosphere.
+  Cesium's near plane was 0.1 m at every height (its log depth default;
+  a coarse tile's bounds hold the camera, so nothing it draws raises it).
+  A correction rebuilds each vertex from its clip coordinates, and a move t
+  needs about t / (2 near) of them: past 10⁴ it's refused, at 0.1 m any
+  move over 2 km, so from 2.2 km up every frame was refused and drawn where
+  it had been, only its field rescaled.  And where something Cesium draws
+  has no bounds, its frusta reach its camera's far plane (5 × 10⁸ m), over
+  the near more than its 10⁹ for one frustum: several frusta, which can't
+  be corrected at all.  The M2's counts (none refused, all uncorrectable)
+  say its frames were that; headless they're that with an unbounded
+  external renderer added (`--unbounded`).  Either way the frame was a
+  stale picture under clouds drawn for the camera.  Now the guest's
+  Cesium's near is a tenth of the camera's height over the highest ground
+  in view (`GuestPages.nearShare`, `cesiumBody.js` `applyNear`, `groundTop`:
+  the tiles' bounds, at most the body's `terrainTopM`), on by default with
+  `?cesiumWait=0` only (`?cesiumNear=s` sets the share, 0 for Cesium's own).
+  A tenth, not more: log depth discards what's nearer than the plane, and
+  a frame composed for a camera come down since has its ground nearer.
+  Headless (480 × 300, the ellipsoid and the Blue Marble, tiles streaming,
+  guest frames 2 to 4 frames old, so drawn 1.6 to 2.4 times higher or
+  lower; the clock running and paused alike):
+
+  | 59 frames | stale (refused / several frusta) | frames > 5% off | ground off, climbing / descending | worst limb | depth's error (median) |
+  |---|---|---|---|---|---|
+  | before, overscan 1.25 | 47 refused | 21 | 2.7% / 15% | 28 px | 0.56 |
+  | before, overscan 1 | 41 refused | 23 | 2.6% / 13% | 25 px | 0.49 |
+  | before, `--unbounded` | 57 several | 21 | 2.8% / 15% | 28 px | (none to read) |
+  | after, overscan 1.25 | 0 | 2 | 0.55% / 1.3% | 14 px | 2 × 10⁻⁴ |
+  | after, overscan 1 | 0 | 9 | 0.49% / 11% | 42 px | 2 × 10⁻⁴ |
+  | after, `--unbounded` | 2 (the first, at 377 m) | 2 | 0.55% / 1.3% | 14 px | 2 × 10⁻⁴ |
+
+  (*Ground off*: the share of the frame where Cesium's ground and the
+  ellipsoid's at the camera disagree; *limb*: the median over columns of the
+  rows they disagree by; the depth's error, where Cesium's frame has ground,
+  against the ellipsoid's, relative.)  Not the layer's hand-off: its fade is
+  by time since it came on, and it stays on at every height.
+
+  What's left is the strip again, at the frame's bottom: coming down with
+  the camera's orientation held, the view spreads out from the point below
+  the camera, out of view under a camera looking at the horizon, so a frame
+  drawn higher never had the ground the new bottom edge shows.  Overscan
+  1.25 covers a frame drawn up to about 1.6 times higher; past that (2 frames
+  of 59 here, 14% and 20% of the ground, the bottom tenth of the frame), and
+  with overscan off in 9.  Climbing, a few percent near the horizon, beyond
+  the old frame's far plane.  Neither measured on the M2, where frames are
+  older at a fast wheel and the strip wider.  A fix would draw past the
+  bottom edge while the camera comes down: an off-centre frustum (Cesium's
+  `PerspectiveFrustum` offsets; `_rescale` would need the offset), or the
+  posted view's pose extrapolated by the lag, the correction taking up the
+  difference.
 - **Not fixed: a night view never waiting.**  A view's day and lights parts
   are two posts, the lights rendered between them, so with `?cesiumWait=0`
   a frame can drain the day part alone and the next the lights alone.  The
