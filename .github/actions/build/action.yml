@@ -14,6 +14,13 @@ inputs:
       without it Earth's Cesium layer uses Cesium's bundled offline imagery.
     required: false
     default: ''
+  cesium-ion-token-bldrs:
+    description: >
+      Bldrs' Cesium ion token, for the Cesium guest page when Bldrs Share hosts
+      it with tiles=ion (js/cesium-guest/tiles.js guestTiles). Optional;
+      without it Share's hosts get no ion.
+    required: false
+    default: ''
   data-base-url:
     description: >
       Where the app fetches large data (textures, stars.dat, public/large/)
@@ -68,6 +75,7 @@ runs:
       env:
         BASE_PATH: ${{ inputs.base-path }}
         CESIUM_ION_TOKEN: ${{ inputs.cesium-ion-token }}
+        CESIUM_ION_TOKEN_BLDRS: ${{ inputs.cesium-ion-token-bldrs }}
         DATA_BASE_URL: ${{ inputs.data-base-url }}
         CUSTOM_DOMAIN: ${{ inputs.custom-domain }}
         CESIUM_GUEST_PAGE: ${{ inputs.cesium-guest-page }}

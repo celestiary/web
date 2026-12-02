@@ -1105,6 +1105,38 @@ looks on a real GPU while tiles stream; the preview is where to look.
    phase 0's numbers allow.  Decide then whether the iframe becomes the
    default or stays an option.  *Built (above).*
 
+## Other hosts: Bldrs Share
+
+Bldrs Share embeds this page for its Earth layer, terrain and imagery
+under a building or city model ([bldrs-ai/Share#2403](https://github.com/bldrs-ai/Share/issues/2403);
+Share's `design/tracks/apps-t301/earth.md`), rather than run a guest of its
+own: one Cesium guest, with the fork's patches, maintained here.  What it
+needs beyond celestiary's use (2026-12-02, `GUEST_VERSION` 9):
+
+- **Its hosts** (`tiles.js` `isBldrsHost`, `bldrsHostOrigin`): bldrs.ai,
+  www.bldrs.ai, and Share's deploy previews, one origin per PR, by an
+  anchored pattern.  Share's local development (`http://localhost:8080`) is
+  `localhost:*`, already on celestiary's list, so it's celestiary's host
+  there: it asks for `tiles=open` to draw what Share's anonymous users see.  In `tiles.js`, not `origins.js`, which celestiary's
+  first load imports.
+- **Its tiles** (`guestTiles`): OpenStreetMap's raster imagery in place of
+  Earth's months (`createWidget`'s `baseLayer`, `osmBaseLayer`; no season to blend),
+  since Share draws buildings, not the planet by month.  `tiles=open`
+  (Share's signed-out users) asks for no ion at all; `tiles=ion` (signed-in)
+  adds ion's terrain, and its world imagery as a plain layer over the base
+  near the ground (`requestIon` calls the guest's `addWorldImagery`).  Any host may ask for
+  `tiles=open`.
+- **Its own ion token**, `CESIUM_ION_TOKEN_BLDRS` (AGENTS.md, Secrets):
+  a Bldrs host never gets celestiary's token, so Share's users are metered on
+  Bldrs' ion account (the owner's call).
+
+Share drives the page as celestiary does: `cesium:view` with the camera in
+ECEF from its own frame on Earth, `cesium:status` back, credits as data for
+its own panel.  The check: a host on one local origin embedding
+`cesium-guest.html?body=earth&tiles=open` from another reads the guest's
+base layer as OpenStreetMap's with no season and no ion, and without
+`tiles` as the months' Blue Marble, as before.
+
 ## The default
 
 Since 2026-12-01 the guest page is the default (`guestOptions`): every

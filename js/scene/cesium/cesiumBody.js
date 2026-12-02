@@ -36,12 +36,17 @@ import {absoluteUrl, addDetail, createSeason, monthlyBaseLayer, updateSeason} fr
  * @param {HTMLElement} [opts.creditViewport] Where its "Data attribution" list opens
  * @param {number} opts.month 1-12, for the monthly imagery
  * @param {string|null} opts.token Cesium ion's, or none
+ * @param {object} [opts.baseLayer] An imagery layer in place of the body's own,
+ *   for a globe (the guest page's OpenStreetMap for Bldrs Share:
+ *   cesium-guest/tiles.js); then there are no months to blend
  * @param {function(object): void} opts.onError A render or load failure
  * @returns {object} The body: {name, Cesium, widget, ellipsoid, credits,
  *   night, customShader, ion, month, tileset (once loaded), heightM,
  *   frames}
  */
-export function createWidget(Cesium, name, {container, contextOptions, creditContainer, creditViewport, month, token, onError}) {
+export function createWidget(Cesium, name, {
+  container, contextOptions, creditContainer, creditViewport, month, token, baseLayer, onError,
+}) {
   const config = CESIUM_BODIES[name]
   if (token) {
     Cesium.Ion.defaultAccessToken = token
@@ -49,13 +54,15 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
   const body = {name, Cesium, credits: creditContainer, month, frames: 0}
   const ellipsoid = Cesium.Ellipsoid[config.ellipsoid]
   Cesium.Ellipsoid.default = ellipsoid
-  const monthBase = config.monthlyImagery ? monthlyBaseLayer(Cesium, config.monthlyImagery, month) : null
+  const monthBase = config.monthlyImagery && !baseLayer ? monthlyBaseLayer(Cesium, config.monthlyImagery, month) : null
   const surface = config.ionTileset ?
     // An ion 3D-tiles body (Moon, Mars): no globe, the tileset is the surface.
     {globe: false, baseLayer: false} :
     // The globe always starts on offline imagery and the plain ellipsoid,
     // so it draws whatever ion does (requestIon): for Earth the month's
     // Blue Marble, bundled with celestiary; else Cesium's Natural Earth II.
+    baseLayer ?
+      {baseLayer} :
     config.monthlyImagery ?
       {baseLayer: monthBase} :
       {baseLayer: Cesium.ImageryLayer.fromProviderAsync(
@@ -103,7 +110,7 @@ export function createWidget(Cesium, name, {container, contextOptions, creditCon
         .catch(onError)
   }
   // The months' Blue Marble, blended by the day, and ion's detail over it (season.js).
-  if (config.monthlyImagery) {
+  if (monthBase) {
     body.season = createSeason(Cesium, widget, monthBase, config.monthlyImagery, month)
   }
   const night = widget.scene.globe && config.nightImagery ?
@@ -356,7 +363,13 @@ export function requestIon(body, name, fovyRad, heightPx) {
   const imageryBelow = ionImageryAltitude(baseTexelMeters(config.monthlyImagery, config.radii[0]), fovyRad, heightPx)
   if (body.heightM < imageryBelow) {
     ion.imagery = true
-    addDetail(body, config, ionFailure)
+    // Without months (a guest's own base layer) the guest adds ion's imagery
+    // its own way (cesium-guest/tiles.js).
+    if (body.season) {
+      addDetail(body, config, ionFailure)
+    } else {
+      body.addIonImagery?.(body)
+    }
   }
 }
 

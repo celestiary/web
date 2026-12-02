@@ -129,6 +129,8 @@ describe('the Cesium guest page\'s host API', () => {
       ...[...matches(newYork, /params\.get\('(\w+)'\)/g)].filter((p) => p !== 'nyc'),
       ...matches(read('js/scene/cesium/season.js'), /URLSearchParams\(location\.search\)\.get\('(\w+)'\)/g),
       ...matches(read('js/scene/cesium/detailImagery.js'), /URLSearchParams\(location\.search\)\.get\('(\w+)'\)/g),
+      // A host's tiles (Bldrs Share's; tiles.js guestTiles reads the page's search).
+      ...matches(read('js/cesium-guest/tiles.js'), /\.get\('(\w+)'\)/g),
     ])
     expect(sorted(types.get('CesiumGuestParams'))).toEqual(sorted(asked))
   })

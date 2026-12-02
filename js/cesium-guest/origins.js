@@ -117,9 +117,11 @@ export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && 
  * id of its scene's depth texture in its status (`depthTexture`), for the
  * host's exact depth (GuestPages.depthOf); 8, a view's day frame says the
  * lights' part follows (the frame-end's `continues`, portal-netgl 0.7.1), so
- * the host drains the two together (GuestPages.afterDrain).
+ * the host drains the two together (GuestPages.afterDrain); 9, Bldrs
+ * Share's hosts and `tiles` (tiles.js): OpenStreetMap's imagery on
+ * `tiles=open` and for Bldrs, and Bldrs' own ion token on `tiles=ion`.
  */
-export const GUEST_VERSION = 8
+export const GUEST_VERSION = 9
 
 
 /**

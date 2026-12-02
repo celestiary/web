@@ -43,6 +43,8 @@ export interface CesiumGuestParams {
   month?: string
   /** The base of celestiary's data (the Blue Marble, the Moon's relief), on an allowed host: 'https://celestiary.org/'. */
   data?: string
+  /** 'open': OpenStreetMap's imagery and no ion, for any host.  'ion': on a Bldrs Share host, ion on Bldrs' own token (GUEST_VERSION 9; tiles.js guestTiles).  Bldrs hosts always draw OpenStreetMap's imagery. */
+  tiles?: 'open' | 'ion'
   /** The host's origin, when the browser gives neither location.ancestorOrigins nor a referrer; only an allowed one is taken. */
   host?: string
   /** '1': Cesium's shadow context runs its draws too (a comparison; off by default). */
