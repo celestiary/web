@@ -2138,7 +2138,7 @@ const GUEST_WAIT_MS = 30
 // drawn where it was shows the shell's edge uncovered near the ground.
 const GUEST_WAIT_UNCORRECTED_MS = 100
 // The page's own Cesium's near cap (pageNearCap): guestPages.js NEAR_SHARE.
-const PAGE_NEAR_CAP = 0.1
+const PAGE_NEAR_CAP = 0.02
 // Smallest on-screen radius, in pixels, at which a body is drawn by Cesium:
 // under a few pixels across, celestiary's own mesh shows the same.
 const MIN_PIXEL_RADIUS = 2

@@ -265,7 +265,7 @@ export function applyView(body, view) {
  * nearer: czm_writeLogDepth).  The near Cesium fits to what it draws is
  * capped at the same (`scene.maximumNearDistance`, our Cesium patch): that
  * fit was only clamped up to the camera's near, and from high up it was far
- * over a tenth (0.43 of the height at 2,670 km), so a frame corrected to a
+ * over the share (0.43 of the height at 2,670 km), so a frame corrected to a
  * camera come down since lost its ground round the point below, a hole
  * (design/CesiumGuest.md, "A hole round the point below").  The page's own
  * Cesium takes the cap alone (`capShare`, CesiumLayers.pageNearCap): its
@@ -306,11 +306,11 @@ export function applyNear(body, config, share, capShare = share) {
  * The highest ground a globe drew in its last frame, from its tiles' bounds
  * (private reads, as tilesDrawable's), never over the body's highest: low
  * down, under the body's highest ground, the near plane can still rise over
- * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 240 m at a tenth), and
+ * Cesium's 0.1 m (over Australia's 600 m, at 3 km, to 48 m at a fiftieth), and
  * past 0.5 m, where Cesium's far plane (DEFAULT_FAR at most, 5e8 m) over its
  * near is under its 1e9 for one frustum.  A tile that comes into view with
  * higher ground, or a tower on it (New York's), would have to reach most of
- * the way up to the camera to cross the plane at a tenth.  The body's highest
+ * the way up to the camera to cross the plane at a fiftieth.  The body's highest
  * for a tileset (the Moon, Mars), or before a globe has drawn.
  *
  * @param {object} scene Cesium's

@@ -876,14 +876,14 @@ describe('a guest page\'s late frames, corrected (portal-netgl 0.6.10)', () => {
     it('raises the guest\'s near plane by default, waiting or not, and not without the correction', () => {
       const {L, node, posted} = overscanSetup()
       L.guestWaitMs = 30
-      expect(L.guests.nearShare()).toBe(0.1)
+      expect(L.guests.nearShare()).toBe(0.02)
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[0].view.nearShare).toBe(0.1)
+      expect(posted[0].view.nearShare).toBe(0.02)
       L.guestWaitMs = 0
-      expect(L.guests.nearShare()).toBe(0.1)
+      expect(L.guests.nearShare()).toBe(0.02)
       L.bodies.earth.waiting = null
       L.guests.postViews([{name: 'earth', node}])
-      expect(posted[1].view.nearShare).toBe(0.1)
+      expect(posted[1].view.nearShare).toBe(0.02)
       L.guests.nearParam = 0
       expect(L.guests.nearShare()).toBe(0)
       L.bodies.earth.waiting = null

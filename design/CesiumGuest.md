@@ -1040,6 +1040,18 @@ atmosphere and labels moved on; now it's composed for this frame's camera.
   (its tiles' bounds rise with the mountains; the cap is under the highest
   ground's height, `groundTop`, all the same) and the M2 itself.
 
+
+  Then a fiftieth, not a tenth (floor and cap, `NEAR_SHARE`, `PAGE_NEAR_CAP`):
+  on the M2 never waiting, a hard enough zoom still opened the hole at a
+  tenth, its frames older than headless.  A share s keeps a frame whole to a
+  camera come down to about 0.7 s of its height, so a tenth to a seventh and
+  a fiftieth to a 35th; a correction's largest entry grows as 1 / (2 s), 25 ×
+  the heights' ratio at a fiftieth, far under the 1e4 refusal.  Headless,
+  `--zoom 100,2670 --zoom-rate 1.6 --post-every 8` (frames up to 10 old, the
+  camera 17 times lower than a frame was drawn): at a tenth 3 frames lost all
+  their ground, at a fiftieth none; the depth's error where Cesium has ground
+  was a median 2.7e-3 both ways (the coarse tiles' tessellation), at most
+  7e-3 against 3e-3.
 **Checked** (`yarn cesium-guest-check --pan 2`, headless, 480×300, two
 sites): the camera turned 2° where it is, the guest held, its frame of
 the view before composed at the turned one, against the guest's own frame
