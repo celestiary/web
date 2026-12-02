@@ -552,10 +552,10 @@
   dependencies:
     "@pablo-mayrgundter/testing.js" "^1.0.0"
 
-"@pablo-mayrgundter/portal-netgl@0.6.12":
-  version "0.6.12"
-  resolved "https://registry.yarnpkg.com/@pablo-mayrgundter/portal-netgl/-/portal-netgl-0.6.12.tgz#e3e43f047f9fdf3804086f0af99c94ad9395dfc8"
-  integrity sha512-DLdqy3arkMrJb3hgSP6YKMDPrsaxUB0PVna9u02WM3nQzIiq91UYSZHm/lwSjUuyIgUs0V83WPeCOs+nU+A72A==
+"@pablo-mayrgundter/portal-netgl@0.7.0":
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/@pablo-mayrgundter/portal-netgl/-/portal-netgl-0.7.0.tgz#8aec11b7baf060d1241c9e2c60ac2bb7267ec978"
+  integrity sha512-HYq9ITTR/cD2AxhPx4jy42sXcR0qtRoKvdJ2ivxmhDX3xAGf6q4eReFK5wtHuNQPkH1DwbNdEIxUuMb4iEjM2A==
 
 "@pablo-mayrgundter/testing.js@^1.0.0":
   version "1.1.2"

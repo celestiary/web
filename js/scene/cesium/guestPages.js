@@ -34,6 +34,12 @@ export default class GuestPages {
     // ?cesiumShow=refined once most of what's drawn is at its level too;
     // ?cesiumShow=loaded once every tile is in, as before.
     this.show = params.get('cesiumShow')
+    // The wire the guest pages may agree on: 3 (portal-netgl 0.7.0), a
+    // frame's batch as one transferred buffer, where 2 structured-cloned
+    // thousands of call objects (5 ms out and 6 back a frame on the M2 at
+    // 377 m); ?cesiumWire=2 holds it at 2, to compare.  An older guest page
+    // agrees on 2 by itself.
+    this.wire = params.get('cesiumWire') === '2' ? 2 : 3
     // The last view's id, over every guest page.
     this._viewId = 0
     // postViews' calls: a frame's drain knows whether the view it drains
@@ -239,7 +245,7 @@ export default class GuestPages {
       gl: renderer.getContext(),
       // Pinned to the guest page's origin: the receiver may hand it a port.
       transport: netgl.iframeTransport(iframe, {origin: page.origin}),
-      wire: 2,
+      wire: this.wire,
       replay: L._replayConfig(() => body.size, body),
       // A late frame composed for this frame's camera: Cesium names the
       // targets it draws its scene into and the view and projection it drew

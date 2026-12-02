@@ -11,7 +11,7 @@ import {serveLayer} from './protocol.js'
 // a cross-origin iframe.  The host's view and clock drive it; it draws into
 // the host's context with no clears, testing the host's depth.
 //
-//   layer.html?nets=S,I,D&sats=1[&host=<origin>][&wire=1]
+//   layer.html?nets=S,I,D&sats=1[&host=<origin>][&wire=1|2]
 //
 // The host's origin comes from location.ancestorOrigins, else the
 // referrer, else `host`, and must be on the allow-list (origins.js), a
@@ -21,7 +21,9 @@ import {serveLayer} from './protocol.js'
 // guest offers wire 2 and a MessageChannel port in `netgl:ready`, and a
 // host whose ack says 2 gets a frame as one `netgl:batch`, on the port when
 // it hands one over.  A 0.5 host's ack doesn't, and it gets wire 1, a
-// message a call.  `wire=1` offers only 1, to compare.
+// message a call.  From portal-netgl 0.7.0 it offers wire 3, a frame's
+// batch packed in one transferred buffer (`netgl:packed`), and a 0.6 host
+// acks 2.  `wire=1` or `wire=2` offers only that, to compare.
 //
 // The guest never reads its own pixels, so its shadow context (which
 // answers three's queries) doesn't run the draws: portal-netgl 0.6.2's
@@ -43,7 +45,7 @@ if (!origin || window.parent === window) {
   // and its own messages ('stream'); the host's come on the window.
   const shadowDraws = params.get('shadowDraws') === '1'
   const guest = makeNetGLGuestContext({transport: meter.transport, messageChannel: 'stream',
-    wire: params.get('wire') === '1' ? 1 : 2, shadowDraws})
+    wire: ['1', '2'].includes(params.get('wire')) ? Number(params.get('wire')) : 3, shadowDraws})
   // The app's messages go the stream's way, so a frame's anchors follow
   // its batch on the port.
   const {transport} = guest

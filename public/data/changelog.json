@@ -1,6 +1,31 @@
 {
   "entries": [
     {
+      "id": "2026-12-02-smoother-low-over-earth",
+      "date": "2026-12-02",
+      "headline": "Smoother low over Earth",
+      "text": "Close to the ground, Earth's detailed terrain now hands each frame to celestiary in a fraction of the time: on an Apple M2 at 377 m over Australia, 38 frames a second instead of 24, with celestiary's own work per frame a third of what it was with the terrain drawn on the same page.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 408,
+          "url": "https://github.com/celestiary/web/pull/408"
+        },
+        {
+          "kind": "issue",
+          "number": 314,
+          "url": "https://github.com/celestiary/web/issues/314"
+        }
+      ],
+      "epic": {
+        "number": 121,
+        "title": "Cesium integration: performance and verification",
+        "url": "https://github.com/celestiary/web/issues/121"
+      },
+      "permalink": "#sun/earth@-26.3439,133.7373,377m;t=9830.730149jd;cq=0.4606,-0.4578,0.7574,0.0683;fov=45deg;s=alpoGLF",
+      "image": null
+    },
+    {
       "id": "2026-12-01-earth-s-detailed-ground-comes-in-sooner-up-close",
       "date": "2026-12-01",
       "headline": "Earth's detailed ground comes in sooner up close",
