@@ -112,8 +112,9 @@ allowed origin.  It finds the host's origin in `location.ancestorOrigins[0]`,
 else the referrer's, else `?host=`, each only if it is on the allow-list,
 `CESIUM_GUEST_HOSTS` in
 [`js/cesium-guest/origins.js`](../js/cesium-guest/origins.js):
-`https://celestiary.org`, `https://celestiary.github.io`, `http://localhost:*`
-and `http://127.0.0.1:*`, plus whatever the build adds with the
+`https://celestiary.org`, `https://celestiary.github.io`,
+`https://pablo-mayrgundter.github.io` (portal's demos and the example host),
+`http://localhost:*` and `http://127.0.0.1:*`, plus whatever the build adds with the
 `CESIUM_GUEST_HOSTS` environment variable (comma-separated).  **A new host is
 added at build time** (a PR to that list, or the variable in the deploy's
 build), never by a URL: a page embedded by an origin not on it shows a line
@@ -563,11 +564,13 @@ and portal-netgl only.
 
 `yarn cesium-guest-example --build <dir>` writes it, deployable, and the
 Cesium guest workflow deploys it beside each guest as `example-host/`.
-**It runs only from an allowed host**: the deployed copy at
-`https://pablo-mayrgundter.github.io/cesium-portal/example-host/` is on an
-origin that isn't on `CESIUM_GUEST_HOSTS`, so the page there refuses it
-until that origin is added (a maintainer's call: it's every page on that
-github.io site).  Locally, `yarn cesium-guest-example` (after `CESIUM_ION_TOKEN=
+**It runs only from an allowed host**: `https://pablo-mayrgundter.github.io`
+is one (the maintainer's own site, where portal's demos are, among them a
+host for this guest), so the deployed copy at
+`https://pablo-mayrgundter.github.io/cesium-portal/example-host/` runs.
+There the host and the guest are one origin, so one process: the wire is the
+same, but Cesium's work isn't off the host's main thread as it is for a host
+on another site (celestiary.org, bldrs.ai).  Locally, `yarn cesium-guest-example` (after `CESIUM_ION_TOKEN=
 yarn build`) serves the guest on `localhost` and the example on `127.0.0.1`,
 two sites, runs both modes headless and fails if Earth isn't drawn, no
 credits come, the host's view matrix is off Cesium's, a still repaint moves a
