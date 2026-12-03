@@ -48,7 +48,10 @@ describe('the guest page celestiary loads', () => {
 describe('the guest\'s host and data', () => {
   it('takes its host only from the allow-list', () => {
     expect(hostOrigin({ancestors: ['https://celestiary.org']}, CESIUM_GUEST_HOSTS)).toBe('https://celestiary.org')
-    expect(hostOrigin({ancestors: ['https://pablo-mayrgundter.github.io']}, CESIUM_GUEST_HOSTS)).toBe(null)
+    // The maintainer's github.io site: portal's demos and the example host.
+    expect(hostOrigin({ancestors: ['https://pablo-mayrgundter.github.io']}, CESIUM_GUEST_HOSTS))
+        .toBe('https://pablo-mayrgundter.github.io')
+    expect(hostOrigin({ancestors: ['https://evil.github.io']}, CESIUM_GUEST_HOSTS)).toBe(null)
     expect(hostOrigin({search: '?host=http://127.0.0.1:5490'}, CESIUM_GUEST_HOSTS)).toBe('http://127.0.0.1:5490')
   })
 

@@ -8,13 +8,17 @@ import {isAllowedOrigin} from '../layer/origins.js'
 
 /* global __CESIUM_GUEST_HOSTS__, __CESIUM_GUEST_ORIGINS__, __CESIUM_GUEST_PAGE__ */
 /**
- * The hosts that may embed the guest: celestiary's production site and
- * local development.  A build adds more with CESIUM_GUEST_HOSTS
- * (comma-separated; esbuild/common.js), never at run time.
+ * The hosts that may embed the guest: celestiary's production site, the
+ * maintainer's own github.io site (portal's demos, among them a host for this
+ * guest, and the example host deployed beside the guest:
+ * design/CesiumGuestAPI.md, "The example host"), and local development.  A
+ * build adds more with CESIUM_GUEST_HOSTS (comma-separated;
+ * esbuild/common.js), never at run time.
  */
 export const CESIUM_GUEST_HOSTS = [
   'https://celestiary.org',
   'https://celestiary.github.io',
+  'https://pablo-mayrgundter.github.io',
   'http://localhost:*',
   'http://127.0.0.1:*',
   ...listFrom(typeof __CESIUM_GUEST_HOSTS__ === 'string' ? __CESIUM_GUEST_HOSTS__ : ''),
