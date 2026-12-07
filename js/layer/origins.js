@@ -13,6 +13,8 @@
  */
 export const ALLOWED_ORIGINS = [
   'https://pablo-mayrgundter.github.io',
+  // The same site on its own domain since 2026-12 (the old address redirects).
+  'https://pmy.party',
   // NetMap's globe draws the Orbits layer (netmap's src/orbits.js); it moved
   // here from pablo-mayrgundter.github.io/netmap/, which now redirects.
   'https://netmap.live',

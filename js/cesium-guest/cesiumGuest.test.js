@@ -19,7 +19,7 @@ describe('the guest page celestiary loads', () => {
   it('is the fork\'s Pages by default', () => {
     expect(guestOptions('?cesium=iframe').href).toBe(DEFAULT_GUEST_PAGE)
     // Main's, without a build's CESIUM_GUEST_PAGE (a PR preview's own).
-    expect(DEFAULT_GUEST_PAGE).toBe('https://pablo-mayrgundter.github.io/cesium-portal/cesium-guest.html')
+    expect(DEFAULT_GUEST_PAGE).toBe('https://pmy.party/cesium-portal/cesium-guest.html')
   })
 
   it('is another copy only on an allowed origin, the page named or the directory\'s', () => {
@@ -37,6 +37,8 @@ describe('the guest page celestiary loads', () => {
         .toBe('https://celestiary.org/web/pr-preview/pr-1/cesium-guest.html')
     expect(guestPage('https://pablo-mayrgundter.github.io/cesium-portal/pr-preview/pr-310/').href)
         .toBe('https://pablo-mayrgundter.github.io/cesium-portal/pr-preview/pr-310/cesium-guest.html')
+    // The maintainer's site's own domain, where the old address redirects.
+    expect(guestPage('https://pmy.party/cesium-portal/').href).toBe('https://pmy.party/cesium-portal/cesium-guest.html')
     expect(guestPage('https://cesium.celestiary.org/cesium-guest.html')).toBe(null)
     expect(guestPage('https://evil.example/cesium-guest.html')).toBe(null)
     expect(guestPage('javascript:alert(1)')).toBe(null)
@@ -51,6 +53,7 @@ describe('the guest\'s host and data', () => {
     // The maintainer's github.io site: portal's demos and the example host.
     expect(hostOrigin({ancestors: ['https://pablo-mayrgundter.github.io']}, CESIUM_GUEST_HOSTS))
         .toBe('https://pablo-mayrgundter.github.io')
+    expect(hostOrigin({ancestors: ['https://pmy.party']}, CESIUM_GUEST_HOSTS)).toBe('https://pmy.party')
     expect(hostOrigin({ancestors: ['https://evil.github.io']}, CESIUM_GUEST_HOSTS)).toBe(null)
     expect(hostOrigin({search: '?host=http://127.0.0.1:5490'}, CESIUM_GUEST_HOSTS)).toBe('http://127.0.0.1:5490')
   })

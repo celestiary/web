@@ -186,6 +186,17 @@ behind, which is what 0.6.x's reprojection is for.
 
 ## Hosting
 
+**Since 2026-12 the guest is served from `https://pmy.party/cesium-portal/`.**
+The maintainer's github.io site took its own domain, and
+`pablo-mayrgundter.github.io/…` answers 301 there, so a guest loaded from the
+old address runs on `pmy.party`.  celestiary didn't know that origin
+(`CESIUM_GUEST_ORIGINS`), ignored the guest's handshake and fell back to Cesium
+on its own page after 45 s: Earth's ground came in half a minute late, in
+every `tiles` mode, on production and the previews alike.  `DEFAULT_GUEST_PAGE`
+and the previews' guest now name `pmy.party`, both origins are on the lists,
+and the ion tokens must allow `https://pmy.party/` as a Referer.  The older
+text below says `pablo-mayrgundter.github.io` for the same site.
+
 celestiary/cesium's Pages would serve at `celestiary.github.io/cesium/`,
 which redirects to **`celestiary.org/cesium/`**: celestiary.github.io has
 the custom domain, so the org's project sites inherit it (checked with
