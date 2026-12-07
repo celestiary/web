@@ -165,8 +165,10 @@ export const STATIC_BUDGET = {
   // Cesium's exact depth at every height and the alpha's distance retired
   // (#392 phase 2: distance.js, the decode's decodeDistance,
   // _frameDistanceScale and the guest pages' _sent gone) took it to 2,520
-  // (local), so 2,522.
-  totalMinifiedKB: 2522,
+  // (local), so 2,522.  Then the Cesium guest's new address (pmy.party, on
+  // the guest origins and hosts and layer mode's origins, a few strings)
+  // took it to the limit, so 2,523.
+  totalMinifiedKB: 2523,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,

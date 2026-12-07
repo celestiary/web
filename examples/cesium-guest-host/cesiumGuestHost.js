@@ -18,7 +18,7 @@ import {ecefViewMatrix, nearFarOf, projectionFor, viewOf} from './cesiumGuestVie
 
 
 /** The hosted guest, at the protocol this module speaks (design/CesiumGuestAPI.md, "Versions"). */
-export const HOSTED_GUEST = 'https://pablo-mayrgundter.github.io/cesium-portal/v8/cesium-guest.html'
+export const HOSTED_GUEST = 'https://pmy.party/cesium-portal/v9/cesium-guest.html'
 /** celestiary's data, which the guest's Earth is drawn from (the Blue Marble). */
 export const CELESTIARY_DATA = 'https://celestiary.org/'
 /** The guest protocol this module needs: 8, the day frame's `continues`. */

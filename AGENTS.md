@@ -788,16 +788,18 @@ tried and dropped.
   `https://celestiary.github.io/` (the site moved to celestiary.org; the
   old host redirects).  `tools/parity` and `tools/narrow-fov` send the
   github.io Referer, which the token still allows.  The Cesium guest page is
-  served from `https://pablo-mayrgundter.github.io/cesium-portal/`
-  (`.github/workflows/cesium-guest.yml`; design/CesiumGuest.md), whose
-  requests carry that Referer, so the token must allow it too.
+  served from `https://pmy.party/cesium-portal/` (the maintainer's
+  github.io site's own domain since 2026-12; `pablo-mayrgundter.github.io`
+  redirects there; `.github/workflows/cesium-guest.yml`;
+  design/CesiumGuest.md), whose requests carry that Referer, so the token
+  must allow `https://pmy.party/` too.
 - **`CESIUM_ION_TOKEN_BLDRS`** is Bldrs' own ion token, a repository
   secret built into the Cesium guest page only
   (`.github/workflows/cesium-guest.yml`), which serves it to Bldrs Share's
   hosts when they ask for `tiles=ion` (`js/cesium-guest/tiles.js`
   `guestTiles`; design/CesiumGuest.md, "Other hosts: Bldrs Share"), so
   Share's users are metered on Bldrs' ion account, never celestiary's.  It
-  must allow `https://pablo-mayrgundter.github.io/`, the guest's Referer.
+  must allow `https://pmy.party/`, the guest's Referer.
 - Never print, log, commit or paste either token, including in PR text or
   test output.
 - **Ion's error bodies echo the token:** a not-found response repeats

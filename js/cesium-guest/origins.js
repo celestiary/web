@@ -19,6 +19,9 @@ export const CESIUM_GUEST_HOSTS = [
   'https://celestiary.org',
   'https://celestiary.github.io',
   'https://pablo-mayrgundter.github.io',
+  // The maintainer's github.io site's own domain since 2026-12 (the old
+  // address redirects to it): portal's demos and the example host.
+  'https://pmy.party',
   'http://localhost:*',
   'http://127.0.0.1:*',
   ...listFrom(typeof __CESIUM_GUEST_HOSTS__ === 'string' ? __CESIUM_GUEST_HOSTS__ : ''),
@@ -35,6 +38,11 @@ export const CESIUM_GUEST_HOSTS = [
  * development.  A build adds more with CESIUM_GUEST_ORIGINS.
  */
 export const CESIUM_GUEST_ORIGINS = [
+  // cesium-portal's Pages, on the maintainer's site's own domain since
+  // 2026-12: pablo-mayrgundter.github.io redirects there, so a guest loaded
+  // from the old address runs on this origin, and a host that didn't know it
+  // ignored the guest until its 45 s fallback.
+  'https://pmy.party',
   'https://pablo-mayrgundter.github.io',
   'https://celestiary.org',
   'http://localhost:*',
@@ -103,7 +111,7 @@ function listFrom(list) {
  * commit.
  */
 export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && __CESIUM_GUEST_PAGE__) ||
-  'https://pablo-mayrgundter.github.io/cesium-portal/cesium-guest.html'
+  'https://pmy.party/cesium-portal/cesium-guest.html'
 
 
 /**
