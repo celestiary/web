@@ -21,6 +21,10 @@ export function creditsOf(root) {
       return
     }
     const tag = el.tagName?.toLowerCase()
+    // The '•' Cesium puts between on-screen credits: the host draws its own.
+    if (el.classList?.contains?.('cesium-credit-delimiter')) {
+      return
+    }
     if (tag === 'img') {
       items.push({img: el.src, href: el.closest?.('a')?.href})
       return

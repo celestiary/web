@@ -59,19 +59,29 @@ export function bldrsHostOrigin({referrer = '', ancestors = null}) {
  * - celestiary's hosts: celestiary's imagery (Earth's Blue Marble by month)
  *   and its token, as before; `tiles=open` takes OpenStreetMap's imagery and
  *   no ion at all.
- * - Bldrs Share's hosts: OpenStreetMap's imagery always (Share draws
- *   buildings, not the planet by month), and ion only with `tiles=ion`, on
- *   Bldrs' own token, never celestiary's: Share's users are metered on
- *   Bldrs' ion account (owner, 2026-12-01).  Share picks `tiles` by the
- *   user's tier (open for signed-out users, ion for signed-in).
+ * - Bldrs Share's hosts: OpenStreetMap's imagery (Share draws buildings,
+ *   not the planet by month), and ion only with `tiles=ion`, on Bldrs' own
+ *   token, never celestiary's: Share's users are metered on Bldrs' ion
+ *   account (owner, 2026-12-01).  Share picks `tiles` by the user's tier
+ *   (open for signed-out users, ion for signed-in).  `tiles=free`, for
+ *   Share's anonymous default-on layer, takes no ion and no OpenStreetMap
+ *   (whose tile policy forbids default-on traffic): the months' Blue Marble,
+ *   USGS's imagery in the US and Mapterhorn's terrain (freeTiles.js).  Bldrs
+ *   hosts only: on celestiary's it is the default.
  *
  * @param {string} origin The host's, already allowed
  * @param {string} search The page's query string
  * @param {{celestiary: string, bldrs: string}} tokens Build-time ion tokens
- * @returns {{imagery: 'osm'|'default', token: string}}
+ * @returns {{imagery: 'osm'|'free'|'default', token: string}}
  */
 export function guestTiles(origin, search, {celestiary, bldrs}) {
   const tiles = new URLSearchParams(search).get('tiles')
+  // The free tier for any allowed host: it costs no one anything (no key,
+  // no ion), so Bldrs' local development on localhost and the example hosts
+  // may draw it too.
+  if (tiles === 'free') {
+    return {imagery: 'free', token: ''}
+  }
   if (isBldrsHost(origin)) {
     return {imagery: 'osm', token: tiles === 'ion' ? bldrs : ''}
   }

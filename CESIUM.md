@@ -542,6 +542,15 @@ on screen always did; a body never shown warms up first (UX, above).
   ion's asset depot for this account.)  (Passing CesiumWidget
   `terrain: Terrain.fromWorldTerrain()` instead leaves the globe with no
   terrain, drawing nothing, until ion answers, and forever if it fails.)
+- Earth on the guest page for Bldrs Share's free tier (`tiles=free`, any
+  allowed host; design/CesiumGuest.md, [other hosts](design/CesiumGuest.md#other-hosts-bldrs-share)):
+  no ion; the months' Blue Marble, USGS The National Map's orthoimagery over
+  it in the United States only (public domain; boxes round US territory,
+  levels 8-19, its white no-data tiles drawn transparent), and Mapterhorn's
+  Terrarium terrain (Copernicus GLO-30 and national lidar; free for
+  commercial use, no key) as Cesium heightmaps with no normals, each credited
+  on screen as a link (`freeTiles.js`).  OpenStreetMap's tiles (`tiles=open`)
+  are for light use only: their policy forbids an app's default-on traffic.
 - Earth's city lights: NASA GIBS's VIIRS Black Marble (the 2016 composite),
   WMTS in Web Mercator, levels 0-8 of 256 px PNG tiles (~600 m a pixel at
   the equator), as a Cesium imagery layer on the globe (bodies.js
