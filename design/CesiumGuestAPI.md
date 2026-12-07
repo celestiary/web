@@ -44,7 +44,7 @@ stars, Sun, Moon or atmosphere: those are the host's).
 ```js
 import {iframeTransport, makeNetGLHostReceiver} from '@pablo-mayrgundter/portal-netgl/core'  // 0.7.1
 
-const guest = new URL('https://pablo-mayrgundter.github.io/cesium-portal/v8/cesium-guest.html')
+const guest = new URL('https://pmy.party/cesium-portal/v10/cesium-guest.html')
 guest.search = new URLSearchParams({body: 'earth', data: 'https://celestiary.org/', host: location.origin})
 const iframe = Object.assign(document.createElement('iframe'), {src: guest.href})
 Object.assign(iframe.style, {position: 'fixed', left: 0, top: 0, width: '800px', height: '500px',
@@ -75,9 +75,9 @@ The hosted page:
 
 | URL | What |
 |---|---|
-| `https://pablo-mayrgundter.github.io/cesium-portal/v<N>/cesium-guest.html` | The latest build that speaks protocol N ([versions](#versions)).  Updated while celestiary's main is at N, then left as it is when main moves past N.  **Code against this one.** |
-| `https://pablo-mayrgundter.github.io/cesium-portal/cesium-guest.html` | main's latest, at whatever version main is.  What celestiary itself loads. |
-| `https://pablo-mayrgundter.github.io/cesium-portal/pr-preview/pr-<n>/cesium-guest.html` | A celestiary PR's own, removed when it closes. |
+| `https://pmy.party/cesium-portal/v<N>/cesium-guest.html` | The latest build that speaks protocol N ([versions](#versions)).  Updated while celestiary's main is at N, then left as it is when main moves past N.  **Code against this one.** |
+| `https://pmy.party/cesium-portal/cesium-guest.html` | main's latest, at whatever version main is.  What celestiary itself loads. |
+| `https://pmy.party/cesium-portal/pr-preview/pr-<n>/cesium-guest.html` | A celestiary PR's own, removed when it closes. |
 
 `.github/workflows/cesium-guest.yml` deploys all three from celestiary's CI.
 `v<N>/` directories are never deleted (the root's deploy leaves them out of
@@ -578,7 +578,7 @@ Cesium guest workflow deploys it beside each guest as `example-host/`.
 **It runs only from an allowed host**: `https://pablo-mayrgundter.github.io`
 is one (the maintainer's own site, where portal's demos are, among them a
 host for this guest), so the deployed copy at
-`https://pablo-mayrgundter.github.io/cesium-portal/example-host/` runs.
+`https://pmy.party/cesium-portal/example-host/` runs.
 There the host and the guest are one origin, so one process: the wire is the
 same, but Cesium's work isn't off the host's main thread as it is for a host
 on another site (celestiary.org, bldrs.ai).  Locally, `yarn cesium-guest-example` (after `CESIUM_ION_TOKEN=
