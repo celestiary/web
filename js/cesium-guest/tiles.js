@@ -76,10 +76,13 @@ export function bldrsHostOrigin({referrer = '', ancestors = null}) {
  */
 export function guestTiles(origin, search, {celestiary, bldrs}) {
   const tiles = new URLSearchParams(search).get('tiles')
+  // The free tier for any allowed host: it costs no one anything (no key,
+  // no ion), so Bldrs' local development on localhost and the example hosts
+  // may draw it too.
+  if (tiles === 'free') {
+    return {imagery: 'free', token: ''}
+  }
   if (isBldrsHost(origin)) {
-    if (tiles === 'free') {
-      return {imagery: 'free', token: ''}
-    }
     return {imagery: 'osm', token: tiles === 'ion' ? bldrs : ''}
   }
   if (tiles === 'open') {

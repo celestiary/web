@@ -542,8 +542,8 @@ on screen always did; a body never shown warms up first (UX, above).
   ion's asset depot for this account.)  (Passing CesiumWidget
   `terrain: Terrain.fromWorldTerrain()` instead leaves the globe with no
   terrain, drawing nothing, until ion answers, and forever if it fails.)
-- Earth on the guest page for Bldrs Share's free tier (`tiles=free`, Bldrs
-  hosts only; design/CesiumGuest.md, [other hosts](design/CesiumGuest.md#other-hosts-bldrs-share)):
+- Earth on the guest page for Bldrs Share's free tier (`tiles=free`, any
+  allowed host; design/CesiumGuest.md, [other hosts](design/CesiumGuest.md#other-hosts-bldrs-share)):
   no ion; the months' Blue Marble, USGS The National Map's orthoimagery over
   it in the United States only (public domain; boxes round US territory,
   levels 8-19, its white no-data tiles drawn transparent), and Mapterhorn's

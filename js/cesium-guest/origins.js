@@ -124,7 +124,7 @@ export const DEFAULT_GUEST_PAGE = (typeof __CESIUM_GUEST_PAGE__ === 'string' && 
  * the host drains the two together (GuestPages.afterDrain); 9, Bldrs
  * Share's hosts and `tiles` (tiles.js): OpenStreetMap's imagery on
  * `tiles=open` and for Bldrs, and Bldrs' own ion token on `tiles=ion`; 10,
- * `tiles=free` for Bldrs hosts: the Blue Marble with USGS imagery in the
+ * `tiles=free` (any allowed host): the Blue Marble with USGS imagery in the
  * US, on Mapterhorn terrain (freeTiles.js).
  */
 export const GUEST_VERSION = 10

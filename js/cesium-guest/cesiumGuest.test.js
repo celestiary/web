@@ -274,9 +274,9 @@ describe('what the guest draws, and whose ion it spends (guestTiles)', () => {
     }
   })
 
-  it('keeps tiles=free to Bldrs hosts: celestiary\'s get their own', () => {
+  it('gives any allowed host the free tiles on tiles=free, with no token', () => {
     for (const host of ['https://celestiary.org', 'http://localhost:8080', 'https://pablo-mayrgundter.github.io']) {
-      expect(guestTiles(host, '?tiles=free', tokens)).toEqual({imagery: 'default', token: 'celestiary-token'})
+      expect(guestTiles(host, '?tiles=free', tokens)).toEqual({imagery: 'free', token: ''})
     }
   })
 

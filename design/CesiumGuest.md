@@ -1133,9 +1133,9 @@ needs beyond celestiary's use (2026-12-02, `GUEST_VERSION` 9):
   2026-12-07), for Share's anonymous Earth layer, on by default: free for
   commercial production use, no key, no per-user cost.  Not `tiles=open`:
   OpenStreetMap's [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
-  forbids an app's default-on traffic, so `open` stays for light use.  Bldrs
-  hosts only; on celestiary's own hosts `tiles=free` draws what no `tiles`
-  does.  No ion (no token at all), and:
+  forbids an app's default-on traffic, so `open` stays for light use.  Any
+  allowed host may ask for it (it costs no one anything), so Share's local
+  development on `localhost` and the example hosts draw it too.  No ion (no token at all), and:
   - **Imagery:** the months' Blue Marble, as without ion (NASA, public
     domain; from `data=`), and over it, in the United States only, USGS The
     National Map's orthoimagery
