@@ -1129,6 +1129,77 @@ needs beyond celestiary's use (2026-12-02, `GUEST_VERSION` 9):
 - **Its own ion token**, `CESIUM_ION_TOKEN_BLDRS` (AGENTS.md, Secrets):
   a Bldrs host never gets celestiary's token, so Share's users are metered on
   Bldrs' ion account (the owner's call).
+- **Its free tier**, `tiles=free` (`freeTiles.js`; `GUEST_VERSION` 10,
+  2026-12-07), for Share's anonymous Earth layer, on by default: free for
+  commercial production use, no key, no per-user cost.  Not `tiles=open`:
+  OpenStreetMap's [tile usage policy](https://operations.osmfoundation.org/policies/tiles/)
+  forbids an app's default-on traffic, so `open` stays for light use.  Bldrs
+  hosts only; on celestiary's own hosts `tiles=free` draws what no `tiles`
+  does.  No ion (no token at all), and:
+  - **Imagery:** the months' Blue Marble, as without ion (NASA, public
+    domain; from `data=`), and over it, in the United States only, USGS The
+    National Map's orthoimagery
+    (`https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}`,
+    y before x; Web Mercator, 256 px JPEG, CORS `*`; its `copyrightText`
+    "USDA, USGS The National Map: Orthoimagery. Data refreshed June, 2024";
+    a US government work, public domain, under the
+    [USGS's terms](https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map)).
+    One imagery layer for each of 19 boxes round US territory (`US_REGIONS`:
+    the contiguous states in a staircase, Alaska and the Aleutians west of
+    180°, Hawaii, Puerto Rico and the US Virgin Islands), each layer's
+    `rectangle` where it draws and asks, from imagery level 8 (globe level
+    7, ~600 m a pixel, where the Blue Marble's ~5 km texels show) to 19, and
+    never under 8, even as a failed tile's parent.  The service answers
+    outside its data within the boxes (Canada and Mexico along the borders)
+    with white tiles, which the layers draw transparent (`colorToAlpha`
+    white, threshold 0.02), and the open sea with a 404, which falls back
+    to the parent tile.
+  - **Terrain:** [Mapterhorn](https://mapterhorn.com/)'s
+    (`https://tiles.mapterhorn.com/{z}/{x}/{y}.webp`): Terrarium-encoded
+    (height = R·256 + G + B/256 − 32768 m), 512 px lossless WebP, XYZ Web
+    Mercator, zoom 0-12 everywhere (Copernicus DEM GLO-30) and to 17 where
+    national lidar is, CORS `*`; its FAQ: "Our goal is that you can use
+    Mapterhorn tiles for commercial and non-commercial purposes", no key.
+    A `CustomHeightmapTerrainProvider` on the globe's own geographic tiling
+    (so the poles past Mercator's 85° are covered, from its last row), each
+    tile 129 × 129 samples bilinear from the Terrarium tiles under it, at
+    the zoom a level under the globe tile's (less where Mercator
+    stretches): four source pixels to a sample.  The tiles are decoded
+    exactly (`createImageBitmap` with no colour conversion or
+    premultiplying, an OffscreenCanvas's `getImageData`), 24 kept.  A 404 at
+    zoom 12 or under is the sea, at 0 m; past it, or past 17, the tile is
+    unavailable and Cesium upsamples its parent, and nothing under a 404 is
+    asked for again.  No vertex normals: the globe is lit on the
+    ellipsoid's normal (CESIUM.md, [Earth's lighting needs the
+    terrain](../CESIUM.md#earths-lighting-needs-the-terrain)), its slopes'
+    shading only the imagery's own.  AWS's Terrain Tiles
+    (`https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png`,
+    256 px PNG, zoom 0-15) are the same encoding, the fallback if Mapterhorn
+    goes; not wired.
+  - **Credits**, on screen and as links, so they reach the host in
+    `cesium:status` as `{text, href}`: "Blue Marble Next Generation: NASA
+    Earth Observatory" → `https://visibleearth.nasa.gov/collection/1484/blue-marble`
+    (the guest page's, for `free`; celestiary's own stays text), "USDA, USGS
+    The National Map: Orthoimagery" →
+    `https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map`
+    (with its tiles drawn, so only while US imagery is in view), and "©
+    Mapterhorn; Copernicus DEM GLO-30 and national sources" →
+    `https://mapterhorn.com/attribution`.  Cesium's '•' between credits is
+    no longer sent (credits.js).
+
+  Checked headless (2026-12-07): a page routed as `https://bldrs.ai`
+  embedding `cesium-guest.html?tiles=free&data=…` (the guest routed as
+  celestiary.org from `docs/`), posting a view after each status until
+  `tilesLoaded`, at 480×300, the tile hosts reached through the sandbox's
+  proxy.  Over New York from 4 km: 214 USGS requests (196 distinct, levels
+  9-14, every one 200) and 40 Mapterhorn tiles; `globe.getHeight` gave
+  Central Park 34 m, Times Square 15 m, Todd Hill 89 m.  Over the Alps from
+  20 km, looking at Mont Blanc: 22 Mapterhorn tiles, no USGS request,
+  Mont Blanc 4,623 m (4,808 m: globe level 9, 129 samples a tile), the
+  Aiguille du Midi 3,535 m, Chamonix 1,038 m, Lake Geneva 372 m.  From
+  Detroit, Windsor's white tiles drawn transparent over the Blue Marble
+  along the river.  The credits came as the three links above (USGS's only
+  in the US views), with Cesium's logo and its *Data attribution* item.
 
 Share drives the page as celestiary does: `cesium:view` with the camera in
 ECEF from its own frame on Earth, `cesium:status` back, credits as data for

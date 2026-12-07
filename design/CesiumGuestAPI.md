@@ -95,7 +95,7 @@ The page's parameters (`CesiumGuestParams`), all strings in the query:
 | `body` | `earth` | `earth`, `moon` or `mars`.  The Moon and Mars are ion 3D tilesets: they need the build's ion token, which the hosted page has. |
 | `month` | the current UTC month | 1-12: the month of Earth's first imagery (NASA's Blue Marble by month).  The views' `month` moves it after. |
 | `data` | none | celestiary's data base, where the Blue Marble and the Moon's relief come from: **`https://celestiary.org/`**.  Taken only on an allowed host ([origins](#origins)).  Without it the page fetches them next to itself, where the hosted copies have none: Earth draws no imagery. |
-| `tiles` | celestiary's | `open`: OpenStreetMap's imagery and no ion, for any host (credited "© OpenStreetMap contributors").  `ion`: on a Bldrs Share host, Cesium ion on Bldrs' own token, never celestiary's.  Bldrs Share's hosts always draw OpenStreetMap's imagery, with ion's terrain only on `ion` ([CesiumGuest.md, other hosts](CesiumGuest.md#other-hosts-bldrs-share); version 9). |
+| `tiles` | celestiary's | `open`: OpenStreetMap's imagery and no ion, for any host (credited "© OpenStreetMap contributors"); light use only, since OSM's tile policy forbids an app's default-on traffic.  `ion`: on a Bldrs Share host, Cesium ion on Bldrs' own token, never celestiary's, over OpenStreetMap's imagery (version 9).  `free` (version 10), on a Bldrs Share host: no ion, no key and no OpenStreetMap, free for commercial use: the months' Blue Marble (`data` needed), USGS The National Map's orthoimagery over it in the US, and Mapterhorn's terrain, each credited as a link in `credits`.  Without `free`, Bldrs Share's hosts draw OpenStreetMap's imagery, with ion's terrain only on `ion` ([CesiumGuest.md, other hosts](CesiumGuest.md#other-hosts-bldrs-share)).  On celestiary's own hosts `tiles=free` draws what no `tiles` does. |
 | `host` | none | The host's origin, used only when the browser gives the page neither `location.ancestorOrigins` (Chromium, WebKit) nor a referrer (Firefox).  An origin not on the allow-list is never taken. |
 | `shadowDraws` | off | `1`: Cesium's shadow context runs its draws too, as well as recording them (a comparison only: twice the GPU work). |
 | `nycGuest` | slop-newyork's site | celestiary only: another copy of Slop New York for the city ([CESIUM.md, New York](../CESIUM.md#new-york)). |
@@ -231,6 +231,15 @@ frame's batch, so when it comes in the frame is already in the receiver.
 Cesium's credits (the Blue Marble's, ion's, Bing's when its imagery is
 drawn) are data, never HTML (`CesiumCredit`, `credits.js`): draw them with
 your own elements, and do draw them: ion's and Bing's terms ask for it.
+Only Cesium's on-screen credits are sent (and since version 10 not its '•'
+between them); its off-screen ones are in its *Data attribution* item.  With
+`tiles=free` each source is an on-screen link: `{text: 'Blue Marble Next
+Generation: NASA Earth Observatory', href:
+'https://visibleearth.nasa.gov/collection/1484/blue-marble'}`, `{text: '©
+Mapterhorn; Copernicus DEM GLO-30 and national sources', href:
+'https://mapterhorn.com/attribution'}`, and, while US imagery is drawn,
+`{text: 'USDA, USGS The National Map: Orthoimagery', href:
+'https://www.usgs.gov/faqs/what-are-terms-uselicensing-map-services-and-data-national-map'}`.
 
 <!-- fields: CesiumCredit -->
 | Field | What |
@@ -518,6 +527,7 @@ status's `guest`.  A page leaves out what it doesn't know, silently, so check
 | 7 | `depthTexture` in the status, for the exact depth. | ≥ 7 for [depth](#depth). |
 | 8 | The day frame's `continues` when the lights follow (portal-netgl 0.7.1). | ≥ 8 with `lights`. |
 | 9 | Bldrs Share's origins as hosts (bldrs.ai, its deploy previews), and `tiles=open\|ion` (`tiles.js`). | ≥ 9 for `tiles`. |
+| 10 | `tiles=free` for Bldrs hosts: the Blue Marble with USGS imagery in the US, on Mapterhorn terrain (`freeTiles.js`). | ≥ 10 for `tiles=free`. |
 
 What a host should check: `status.guest >= ` the version it was written
 for, once, and warn (the example's module warns under 8).  `v8/` stays 8.
@@ -534,7 +544,8 @@ and the frame's height decide; CESIUM.md, "Cesium ion sessions"), against a
 monthly quota of 1000 that has run out once.  A host with heavy use should
 bring its own token: `tiles=open` uses no ion, and Bldrs Share's hosts get
 Bldrs' own token on `tiles=ion` (version 9; a build secret,
-`CESIUM_ION_TOKEN_BLDRS`), billed to Bldrs' ion account.  Without ion the page draws the Blue Marble on the ellipsoid.  The
+`CESIUM_ION_TOKEN_BLDRS`), billed to Bldrs' ion account, or no ion at all on
+`tiles=free` (version 10: terrain and US imagery from free sources).  Without ion the page draws the Blue Marble on the ellipsoid.  The
 page never echoes ion's error bodies (they repeat the token).
 
 ## The example host

@@ -268,8 +268,20 @@ describe('what the guest draws, and whose ion it spends (guestTiles)', () => {
     expect(guestTiles(preview, '?tiles=ion', tokens).token).toBe('bldrs-token')
   })
 
+  it('gives Bldrs Share the free tiles on tiles=free, with no ion', () => {
+    for (const host of [...BLDRS_ORIGINS, 'https://deploy-preview-2415--bldrs-share-prod.netlify.app']) {
+      expect(guestTiles(host, '?body=earth&tiles=free', tokens)).toEqual({imagery: 'free', token: ''})
+    }
+  })
+
+  it('keeps tiles=free to Bldrs hosts: celestiary\'s get their own', () => {
+    for (const host of ['https://celestiary.org', 'http://localhost:8080', 'https://pablo-mayrgundter.github.io']) {
+      expect(guestTiles(host, '?tiles=free', tokens)).toEqual({imagery: 'default', token: 'celestiary-token'})
+    }
+  })
+
   it('never hands celestiary\'s token to a Bldrs host', () => {
-    for (const search of ['', '?tiles=ion', '?tiles=open', '?tiles=default']) {
+    for (const search of ['', '?tiles=ion', '?tiles=open', '?tiles=free', '?tiles=default']) {
       expect(guestTiles('https://bldrs.ai', search, tokens).token).not.toBe('celestiary-token')
     }
   })

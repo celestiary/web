@@ -10,6 +10,7 @@ import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYo
 import {creditsOf} from './credits.js'
 import {depthTextureId} from './depth.js'
 import {CESIUM_GUEST_HOSTS, GUEST_VERSION, dataBase} from './origins.js'
+import {addFreeTiles, creditFreeBase} from './freeTiles.js'
 import {addWorldImagery, bldrsHostOrigin, guestTiles, osmBaseLayer} from './tiles.js'
 import {guestSeaIce} from './seaIce.js'
 
@@ -20,7 +21,7 @@ import {guestSeaIce} from './seaIce.js'
 // place of its own body, as it does Cesium on its own page (CESIUM.md).
 //
 //   cesium-guest.html?body=earth[&month=1-12][&data=<celestiary's data base>]
-//                    [&host=<origin>][&shadowDraws=1]
+//                    [&host=<origin>][&shadowDraws=1][&tiles=open|ion|free]
 //
 // Celestiary drives it: each `cesium:view` (cesiumBody.applyView's view, and
 // its id) renders one frame, which goes to the host as portal-netgl's
@@ -102,8 +103,13 @@ async function start() {
   const month = Number(params.get('month'))
   // What it draws and whose ion it spends, by its host (tiles.js
   // guestTiles): Bldrs Share's hosts get OpenStreetMap's imagery, and ion on
-  // Bldrs' own token only when they ask.
+  // Bldrs' own token only when they ask; `tiles=free`, the Blue Marble with
+  // USGS's imagery in the US on Mapterhorn's terrain (freeTiles.js).
   const tiles = guestTiles(origin, location.search, {celestiary: ionToken(), bldrs: bldrsIonToken()})
+  const free = tiles.imagery === 'free' && name === 'earth'
+  if (free) {
+    creditFreeBase(Cesium, CESIUM_BODIES.earth)
+  }
   let viewId = null
   let failed = false
   let credits = ''
@@ -123,6 +129,9 @@ async function start() {
     baseLayer: tiles.imagery === 'osm' ? osmBaseLayer(Cesium) : undefined,
     onError: fail,
   })
+  if (free) {
+    addFreeTiles(body)
+  }
   body.addIonImagery = addWorldImagery
   body.container = container
   // When its tiles first had no holes, were mostly at their level, and were
