@@ -6,6 +6,7 @@ import {
   applyView, createWidget, renderNightLights, sampleGround, terrainHeight, tilesDrawable, tilesReady,
 } from '../scene/cesium/cesiumBody.js'
 import {bodyToEcef} from '../scene/cesium/frames.js'
+import {monthlyBaseLayer} from '../scene/cesium/season.js'
 import {newYorkOptions, newYorkRange, newYorkStatus} from '../scene/cesium/newYork.js'
 import {creditsOf} from './credits.js'
 import {depthTextureId} from './depth.js'
@@ -102,14 +103,19 @@ async function start() {
 
   const month = Number(params.get('month'))
   // What it draws and whose ion it spends, by its host (tiles.js
-  // guestTiles): Bldrs Share's hosts get OpenStreetMap's imagery, and ion on
-  // Bldrs' own token only when they ask; `tiles=free`, the Blue Marble with
+  // guestTiles): Bldrs Share's hosts get OpenStreetMap's imagery, or, when
+  // they ask for ion, ion's on Bldrs' own token over the Blue Marble; `tiles=free`, the Blue Marble with
   // USGS's imagery in the US on Mapterhorn's terrain (freeTiles.js).
   const tiles = guestTiles(origin, location.search, {celestiary: ionToken(), bldrs: bldrsIonToken()})
   const free = tiles.imagery === 'free' && name === 'earth'
-  if (free) {
+  // Bldrs' ion: ion's imagery over the month's Blue Marble, with no season to
+  // blend it into (the base given, createWidget makes none), so requestIon
+  // adds it plain, as over OpenStreetMap before (tiles.js guestTiles).
+  const ionOverMonth = tiles.imagery === 'ion' && name === 'earth'
+  if (free || ionOverMonth) {
     creditFreeBase(Cesium, CESIUM_BODIES.earth)
   }
+  const monthOk = month >= 1 && month <= 12 ? month : new Date().getUTCMonth() + 1
   let viewId = null
   let failed = false
   let credits = ''
@@ -124,9 +130,11 @@ async function start() {
     container,
     contextOptions: guest.contextOptions,
     creditContainer,
-    month: month >= 1 && month <= 12 ? month : new Date().getUTCMonth() + 1,
+    month: monthOk,
     token: tiles.token,
-    baseLayer: tiles.imagery === 'osm' ? osmBaseLayer(Cesium) : undefined,
+    baseLayer: tiles.imagery === 'osm' ? osmBaseLayer(Cesium) :
+      ionOverMonth ? monthlyBaseLayer(Cesium, CESIUM_BODIES.earth.monthlyImagery, monthOk) :
+      undefined,
     onError: fail,
   })
   if (free) {
