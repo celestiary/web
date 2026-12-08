@@ -1132,11 +1132,18 @@ needs beyond celestiary's use (2026-12-02, `GUEST_VERSION` 9):
   first load imports.
 - **Its tiles** (`guestTiles`): OpenStreetMap's raster imagery in place of
   Earth's months (`createWidget`'s `baseLayer`, `osmBaseLayer`; no season to blend),
-  since Share draws buildings, not the planet by month.  `tiles=open`
-  (Share's signed-out users) asks for no ion at all; `tiles=ion` (signed-in)
-  adds ion's terrain, and its world imagery as a plain layer over the base
-  near the ground (`requestIon` calls the guest's `addWorldImagery`).  Any host may ask for
-  `tiles=open`.
+  since Share draws buildings, not the planet by month, up to OSM's zoom 19
+  (`OSM_MAX_LEVEL`: past it OSM answers 400 with no CORS header, and Cesium's
+  provider, unbounded, asked for 20 and up, an error a tile in the console).
+  `tiles=open` (Share's signed-out users) asks for no ion at all; `tiles=ion`
+  (signed-in) adds ion's terrain, and its world imagery as a plain layer near
+  the ground (`requestIon` calls the guest's `addWorldImagery`), over the
+  month's Blue Marble, not OSM's (`imagery: 'ion'`, 2026-12-08): Cesium asks
+  every layer for its tiles, covered or not, so an OSM base under ion sent
+  each signed-in view's tiles to OSM too, default-on traffic its policy
+  forbids (Share's preview found it).  The base given, `createWidget` makes no
+  season, so ion's imagery is drawn as itself, not blended into the month.
+  Any host may ask for `tiles=open`.
 - **Its own ion token**, `CESIUM_ION_TOKEN_BLDRS` (AGENTS.md, Secrets):
   a Bldrs host never gets celestiary's token, so Share's users are metered on
   Bldrs' ion account (the owner's call).

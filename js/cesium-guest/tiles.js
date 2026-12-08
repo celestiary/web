@@ -19,8 +19,12 @@ export const BLDRS_ORIGINS = ['https://bldrs.ai', 'https://www.bldrs.ai']
 export const BLDRS_PREVIEW = /^https:\/\/deploy-preview-\d+--bldrs-share(-prod)?\.netlify\.app$/
 
 // OpenStreetMap's raster tiles (the OSMF tile policy: light use, the page's
-// Referer, credited; Cesium's provider adds the credit).
+// Referer, credited; Cesium's provider adds the credit).  Its standard layer
+// stops at zoom 19, and answers deeper asks with a 400 that has no CORS header:
+// Cesium's provider, with no maximum given, asked for 20 and up, and each
+// failed in the console (Share's preview, 162 in one view).
 const OSM_TILES = 'https://tile.openstreetmap.org/'
+export const OSM_MAX_LEVEL = 19
 
 
 /**
@@ -63,7 +67,11 @@ export function bldrsHostOrigin({referrer = '', ancestors = null}) {
  *   not the planet by month), and ion only with `tiles=ion`, on Bldrs' own
  *   token, never celestiary's: Share's users are metered on Bldrs' ion
  *   account (owner, 2026-12-01).  Share picks `tiles` by the user's tier
- *   (open for signed-out users, ion for signed-in).  `tiles=free`, for
+ *   (open for signed-out users, ion for signed-in).  Under ion's imagery the
+ *   base is the month's Blue Marble, not OpenStreetMap's (`imagery: 'ion'`):
+ *   Cesium asks every layer for its tiles, covered or not, so an OSM base
+ *   under ion sent every signed-in view's tiles to OSM's servers, default-on
+ *   traffic its policy forbids, and asked them for levels past their 19.  `tiles=free`, for
  *   Share's anonymous default-on layer, takes no ion and no OpenStreetMap
  *   (whose tile policy forbids default-on traffic): the months' Blue Marble,
  *   USGS's imagery in the US and Mapterhorn's terrain (freeTiles.js).  Bldrs
@@ -72,7 +80,7 @@ export function bldrsHostOrigin({referrer = '', ancestors = null}) {
  * @param {string} origin The host's, already allowed
  * @param {string} search The page's query string
  * @param {{celestiary: string, bldrs: string}} tokens Build-time ion tokens
- * @returns {{imagery: 'osm'|'free'|'default', token: string}}
+ * @returns {{imagery: 'osm'|'ion'|'free'|'default', token: string}}
  */
 export function guestTiles(origin, search, {celestiary, bldrs}) {
   const tiles = new URLSearchParams(search).get('tiles')
@@ -83,7 +91,7 @@ export function guestTiles(origin, search, {celestiary, bldrs}) {
     return {imagery: 'free', token: ''}
   }
   if (isBldrsHost(origin)) {
-    return {imagery: 'osm', token: tiles === 'ion' ? bldrs : ''}
+    return tiles === 'ion' ? {imagery: 'ion', token: bldrs} : {imagery: 'osm', token: ''}
   }
   if (tiles === 'open') {
     return {imagery: 'osm', token: ''}
@@ -100,7 +108,7 @@ export function guestTiles(origin, search, {celestiary, bldrs}) {
  * @returns {object} An ImageryLayer
  */
 export function osmBaseLayer(Cesium) {
-  return new Cesium.ImageryLayer(new Cesium.OpenStreetMapImageryProvider({url: OSM_TILES}))
+  return new Cesium.ImageryLayer(new Cesium.OpenStreetMapImageryProvider({url: OSM_TILES, maximumLevel: OSM_MAX_LEVEL}))
 }
 
 

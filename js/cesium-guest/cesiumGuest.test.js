@@ -265,7 +265,7 @@ describe('what the guest draws, and whose ion it spends (guestTiles)', () => {
     for (const host of BLDRS_ORIGINS) {
       expect(guestTiles(host, '', tokens)).toEqual({imagery: 'osm', token: ''})
       expect(guestTiles(host, '?tiles=open', tokens)).toEqual({imagery: 'osm', token: ''})
-      expect(guestTiles(host, '?tiles=ion', tokens)).toEqual({imagery: 'osm', token: 'bldrs-token'})
+      expect(guestTiles(host, '?tiles=ion', tokens)).toEqual({imagery: 'ion', token: 'bldrs-token'})
     }
     const preview = 'https://deploy-preview-2415--bldrs-share-prod.netlify.app'
     expect(guestTiles(preview, '?tiles=ion', tokens).token).toBe('bldrs-token')
