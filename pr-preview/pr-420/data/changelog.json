@@ -1,6 +1,32 @@
 {
   "entries": [
     {
+      "id": "2026-12-14-rounder-billowier-clouds-up-close",
+      "date": "2026-12-14",
+      "headline": "Rounder, billowier clouds up close",
+      "text": "Earth's clouds seen from inside the air were flat-topped slabs with straight sides. They now have domed, lumpy tops, flat bases and wispy edges, like real cumulus, still where the day's satellite picture puts them.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 420,
+          "url": "https://github.com/celestiary/web/pull/420"
+        },
+        {
+          "kind": "issue",
+          "number": 169,
+          "url": "https://github.com/celestiary/web/issues/169"
+        }
+      ],
+      "epic": {
+        "number": 111,
+        "title": "Gas giants, rings, auroras, clouds",
+        "url": "https://github.com/celestiary/web/issues/111"
+      },
+      "permalink": "#sun/earth@30.5956,-110.0956,1.889km;t=9844.414666jd;cq=0.0354,0.8069,0.4802,0.3422;fov=45deg;s=alpoGLF;info:closed",
+      "image": null,
+      "featured": true
+    },
+    {
       "id": "2026-12-02-no-hole-in-earth-s-ground-when-you-zoom-fast",
       "date": "2026-12-02",
       "headline": "No hole in Earth's ground when you zoom fast from high up",
