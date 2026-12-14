@@ -464,7 +464,7 @@ export const MAX_STEPS = 80
 /** The farthest the march goes from the eye, metres: beyond, the air hides the cloud. */
 export const MAX_DISTANCE_M = 120000
 /** The shape noise repeats every this many metres; the detail noise likewise. */
-export const SHAPE_SCALE_M = 24000
+export const SHAPE_SCALE_M = 12000
 export const DETAIL_SCALE_M = 1500
 
 
@@ -897,8 +897,10 @@ uniform float uMaxDistance;
 #define COARSE_T0 500.0
 #define BISECT 3
 #define FINE_MAX 60.0
+#define THIN_STRETCH 4.0
 #define FINE_MISSES 6
 #define LIGHT_STEPS 5
+#define NEAR_LIGHT 80.0
 // The distance channel's unit: km, within half-float's range.
 #define DIST_SCALE 0.001
 #define SHADOW_STEPS 6
@@ -936,61 +938,65 @@ float coarseStep(float t, float growth) {
   return clamp((t + COARSE_T0) * growth, COARSE_MIN, COARSE_MAX);
 }
 
-// The march's start, as a fraction of a step: the pixel's blue-noise phase
-// (cloudNoise.blueNoise) plus the frame's share of the cycle (uFrame, in
-// JITTER_ORDER), so that over JITTER_FRAMES every pixel's starts are
-// evenly spaced and the history blend averages them out.  Where a ray
-// hits cloud for some starts and misses for others (a wisp smaller than
-// a coarse step), the converged value is the share that hit, quantised
-// to the cycle, and the rounding falls per pixel by its phase: blue
-// noise makes that rounding grain the eye doesn't see, where interleaved
-// gradient noise (Jimenez 2014, the first cut, whose temporal sequence is
-// also uneven: gaps of 0.2 in 8 frames) printed its diagonal hatching
-// into every thin cloud.
+// The march's start, a fraction of a step: the pixel's blue-noise phase plus
+// the frame's share of the cycle (clouds.md, the jitter).
 float jitter(vec2 frag) {
   float phase = texelFetch(tBlueNoise, ivec2(frag) & BLUE_NOISE_MASK, 0).r;
   return fract(phase + (uFrame + 0.5) / JITTER_FRAMES);
 }
 
-// The cloud's vertical profile: up from the base over its lowest tenth,
-// flat-topped where stratiform, tapering where convective.
-float heightProfile(float hf, float conv) {
-  return smoothstep(0.0, 0.1, hf) * (1.0 - smoothstep(mix(0.85, 0.55, conv), 1.0, hf));
+// The cloud as one signed field, softly thresholded (clouds.md, the shape).
+#define PEN_STRATUS 1.2
+#define PEN_TOWER 1.4
+#define MID_STRATUS 0.4
+#define MID_TOWER 0.15
+#define BILLOW 0.35
+#define DETAIL_AMP 0.28
+#define DETAIL_WARP 0.08
+#define EDGE 0.07
+#define DETAIL_REACH 0.2
+// The Worley FBMs' means, so the noise adds about nothing on average.
+#define SHAPE_WORLEY_MEAN 0.484
+#define DETAIL_WORLEY_MEAN 0.495
+
+// The threshold for the map's coverage c: the sky from above is c (clouds.md).
+float coverageCurve(float c) {
+  return pow(c, 1.75);
 }
 
-// The cloud's extinction at p, per metre (delta-scaled), and the
-// convective share there.  The map's coverage c thresholds the equalised
-// shape noise (so c of the sky is cloud), under the profile; the detail
-// noise erodes the edges (Schneider & Vos 2015).  The large-scale
-// coverage picks the convective cloud, whose tops rise toward the tower
-// height where the shape noise is strongest.
+// Extinction at p per metre (delta-scaled), the convective share, and shape:
+// over 0 where cloud may be once the detail adds (the contact goes by it).
 float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
   float r = length(p);
   vec3  n = p / r;
   vec2  uv = mapUv(n);
   float c = texture(tCoverage, uv).r;
   conv = 0.0;
-  shape = 0.0;
+  shape = -1.0;
   if (c <= 0.0 || r < uBaseRadius) return 0.0;
   float coarse = textureLod(tCoverage, uv, COARSE_LOD).r;
   conv = smoothstep(0.7, 0.95, coarse);
   vec4  s = texture(tShape, p / uShapeScale);
-  float top = mix(uTopRadius, uTowerRadius, conv * smoothstep(0.6, 1.0, s.r));
+  // Convective: the top is the towers', the strongest cells reach it.
+  float top = mix(uTopRadius, uTowerRadius, conv);
   float hf = (r - uBaseRadius) / (top - uBaseRadius);
   if (hf >= 1.0) return 0.0;
-  float base = remap(s.r, 1.0 - c, 1.0, 0.0, 1.0) * heightProfile(hf, conv);
-  if (base <= 0.0) return 0.0;
-  // The shape's density before the detail's erosion: cloud at the shape's
-  // scale, which the march stays fine through (main).
-  shape = base;
-  if (withDetail) {
-    vec4  d = texture(tDetail, p / uDetailScale);
-    float fbm = 0.625 * d.r + 0.25 * d.g + 0.125 * d.b;
-    // Wispy at the base, billowy higher up.
-    float erode = mix(fbm, 1.0 - fbm, clamp(hf * 4.0, 0.0, 1.0));
-    base = remap(base, erode * 0.35, 1.0, 0.0, 1.0);
+  float e = hf - mix(MID_STRATUS, MID_TOWER, conv);
+  float pen = mix(PEN_STRATUS, PEN_TOWER, conv) * e * e + 0.25 * (1.0 - smoothstep(0.0, 0.12, hf));
+  float worleyFbm = dot(s.gba, vec3(0.625, 0.25, 0.125)) - SHAPE_WORLEY_MEAN;
+  float d = s.r - (1.0 - coverageCurve(c)) + BILLOW * worleyFbm - pen;
+  shape = d + DETAIL_REACH;
+  if (shape <= 0.0) return 0.0;
+  if (withDetail && d < EDGE + DETAIL_REACH) {
+    // Warped detail and an octave above it: wisps at the base, billows above.
+    vec3  q = p / uDetailScale + DETAIL_WARP * (s.gba - SHAPE_WORLEY_MEAN);
+    vec4  d1 = texture(tDetail, q);
+    vec4  d2 = texture(tDetail, q * 3.1 + 0.1 * d1.gbr);
+    float f1 = dot(d1.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
+    float f2 = dot(d2.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
+    d += DETAIL_AMP * (f1 * (2.0 * clamp(hf * 4.0, 0.0, 1.0) - 1.0) + 0.4 * f2);
   }
-  return base * mix(uExtinction.x, uExtinction.y, conv);
+  return smoothstep(0.0, EDGE, d) * mix(uExtinction.x, uExtinction.y, conv);
 }
 
 // The cloud's optical depth from p toward the Sun: LIGHT_STEPS samples of
@@ -998,11 +1004,13 @@ float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
 // or LIGHT_REACH.
 float lightDepth(vec3 p, float j) {
   float reach = min(max(rsi(p, uSun, uTowerRadius).y, 0.0), LIGHT_REACH);
-  float ds = reach / 31.0;
-  float t = 0.0;
-  float tau = 0.0;
+  // A first tap NEAR_LIGHT long through the detail, so billows shade billows.
   float conv;
   float shape;
+  float near = min(NEAR_LIGHT, reach);
+  float tau = extinction(p + uSun * ((0.3 + 0.4 * j) * near), true, conv, shape) * near;
+  float ds = max(reach - near, 0.0) / 31.0;
+  float t = near;
   for (int i = 0; i < LIGHT_STEPS; i++) {
     float step = ds * exp2(float(i));
     tau += extinction(p + uSun * (t + (0.3 + 0.4 * j) * step), false, conv, shape) * step;
@@ -1166,6 +1174,7 @@ void main() {
   float fineUntil = 0.0;
   float ds = coarse;
   int misses = 0;
+  float thin = 1.0;
   for (int i = 0; i < MAX_STEPS; i++) {
     if (i >= uSteps || t >= end || T < 0.005) break;
     vec3  p = uEye + dir * t;
@@ -1176,9 +1185,11 @@ void main() {
     // of a stratocumulus's optical depth, so a cloud's face falls across
     // several (the march leaves a thick cloud within a few, at a
     // transmittance of 0.005).
-    ds = isFine ? min(coarse * 0.25, FINE_MAX) : coarse;
+    // The fine step stretches through thin cloud (clouds.md, cost).
+    ds = isFine ? min(coarse * 0.25, FINE_MAX * mix(THIN_STRETCH, 1.0, smoothstep(0.0, 0.33, thin))) : coarse;
     float ext = extinction(p, isFine, conv, shape);
-    if (ext > 0.0 && !isFine) {
+    thin = ext / mix(uExtinction.x, uExtinction.y, conv);
+    if (shape > 0.0 && !isFine) {
       // Contact: the cloud's near face is within the coarse step behind,
       // found by bisection (BISECT reads of the shape, each halving the
       // interval), and the march comes on fine from there.  The first cut
@@ -1190,7 +1201,8 @@ void main() {
       float hi = t;
       for (int b = 0; b < BISECT; b++) {
         float mid = 0.5 * (lo + hi);
-        if (extinction(uEye + dir * mid, false, conv, shape) > 0.0) {
+        extinction(uEye + dir * mid, false, conv, shape);
+        if (shape > 0.0) {
           hi = mid;
         } else {
           lo = mid;
@@ -1208,8 +1220,9 @@ void main() {
       // shape's outskirts, so the first fine steps into a cloud are
       // clear, and a march that went coarse on those leapt over the
       // cloud's body behind them (the far clouds along a grazing ray
-      // went missing).
-      if (isFine && t >= fineUntil && shape <= 0.0 && ++misses > FINE_MISSES) {
+      // went missing).  Staying fine counts
+      // half the detail's reach (clouds.md, cost).
+      if (isFine && t >= fineUntil && shape <= 0.5 * DETAIL_REACH && ++misses > FINE_MISSES) {
         isFine = false;
       }
     } else {
