@@ -238,6 +238,9 @@ export default class CloudVolume {
     this._viewToBody.setFromMatrix4(this._camToBody)
     this._sun.copy(sunWorld).applyMatrix4(this._inverse).normalize()
     u.uEye.value.copy(this._eye)
+    // The noise's origin: the eye's position snapped to the shape's period,
+    // so the noise doesn't move with it (noiseOrigin).
+    noiseOrigin(this._eye, u.uNoiseOrigin.value)
     u.uSun.value.copy(this._sun)
     u.uViewToBody.value.copy(this._viewToBody)
     const p = camera.projectionMatrix.elements
@@ -469,6 +472,27 @@ export const DETAIL_SCALE_M = 1500
 
 
 /**
+ * The origin the march samples its noise from: the eye's position in the
+ * body frame, snapped to a multiple of the shape's period, which is a
+ * multiple of the detail's and its octaves' (whole multiples of its
+ * frequency), so the noise is the same wherever the origin falls.  Sampled
+ * from the body's centre, the finest octave's coordinates reached a million
+ * texels, past what a GPU's sampler holds to a fraction of a texel; near the
+ * eye they stay within thousands.
+ *
+ * @param {Vector3} eye The eye in the body frame, metres
+ * @param {Vector3} out
+ * @returns {Vector3} out
+ */
+export function noiseOrigin(eye, out) {
+  return out.set(
+      Math.round(eye.x / SHAPE_SCALE_M) * SHAPE_SCALE_M,
+      Math.round(eye.y / SHAPE_SCALE_M) * SHAPE_SCALE_M,
+      Math.round(eye.z / SHAPE_SCALE_M) * SHAPE_SCALE_M)
+}
+
+
+/**
  * The volume's share of the clouds at a camera height: 0 above the
  * far-field band, coming in over the whole shell through the band's upper
  * half (CloudShell.VOLUME_FADE_M), 1 from there down; the shell then
@@ -595,6 +619,7 @@ function newMarchMaterial(params, groundRadius, coverage) {
       uProj: {value: new Vector4(1, 1, 0, 0)},
       uViewToBody: {value: new Matrix3()},
       uEye: {value: new Vector3()},
+      uNoiseOrigin: {value: new Vector3()},
       uSun: {value: new Vector3(1, 0, 0)},
       uGroundRadius: {value: groundRadius},
       uBaseRadius: {value: groundRadius + layer.base},
@@ -852,6 +877,7 @@ uniform float uFar;
 uniform vec4  uProj;
 uniform mat3  uViewToBody;
 uniform vec3  uEye;
+uniform vec3  uNoiseOrigin;
 uniform vec3  uSun;
 uniform float uGroundRadius;
 uniform float uBaseRadius;
@@ -972,14 +998,16 @@ float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
   float r = length(p);
   vec3  n = p / r;
   vec2  uv = mapUv(n);
-  float c = texture(tCoverage, uv).r;
+  // Level 0: no derivatives in the loop (clouds.md).
+  float c = textureLod(tCoverage, uv, 0.0).r;
   conv = 0.0;
   shape = -1.0;
   if (c <= 0.0 || r < uBaseRadius) return 0.0;
   float coarse = textureLod(tCoverage, uv, COARSE_LOD).r;
   conv = smoothstep(0.7, 0.95, coarse);
-  vec4  s = texture(tShape, p / uShapeScale);
-  // Convective: the top is the towers', the strongest cells reach it.
+  // noiseOrigin
+  vec3  pn = p - uNoiseOrigin;
+  vec4  s = textureLod(tShape, pn / uShapeScale, 0.0);
   float top = mix(uTopRadius, uTowerRadius, conv);
   float hf = (r - uBaseRadius) / (top - uBaseRadius);
   if (hf >= 1.0) return 0.0;
@@ -990,16 +1018,15 @@ float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
   shape = d + DETAIL_REACH + EDGE_OUT;
   if (shape <= 0.0) return 0.0;
   if (withDetail && d < EDGE_IN + DETAIL_REACH) {
-    // Warped detail and an octave above it: wisps at the base, billows above.
-    vec3  q = p / uDetailScale + DETAIL_WARP * (s.gba - SHAPE_WORLEY_MEAN);
-    vec4  d1 = texture(tDetail, q);
-    vec4  d2 = texture(tDetail, q * 3.1 + 0.1 * d1.gbr);
+    vec3  q = pn / uDetailScale + DETAIL_WARP * (s.gba - SHAPE_WORLEY_MEAN);
+    vec4  d1 = textureLod(tDetail, q, 0.0);
+    vec4  d2 = textureLod(tDetail, q * 3.0 + 0.1 * d1.gbr, 0.0);
     float f1 = dot(d1.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
     float f2 = dot(d2.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
     d += DETAIL_AMP * (f1 * (2.0 * clamp(hf * 4.0, 0.0, 1.0) - 1.0) + 0.4 * f2);
     // Wisps (clouds.md).
     if (abs(d - 0.5 * (EDGE_IN - EDGE_OUT)) < 0.5 * (EDGE_IN + EDGE_OUT) + WISP_AMP) {
-      vec4 d3 = texture(tDetail, q * 8.7 + 0.15 * d2.brg);
+      vec4 d3 = textureLod(tDetail, q * 9.0 + 0.15 * d2.brg, 0.0);
       d += WISP_AMP * (dot(d3.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN);
     }
   }
@@ -1068,7 +1095,7 @@ vec3 sunThroughAir(vec3 p) {
   // Under the sphere's horizon (rayEnd.js sunBelowHorizon: rsi's near hit
   // is float32 noise within a metre of the sphere)
   if (sunBelowHorizon(p, uSun, uGroundRadius)) return vec3(0.0);
-  vec3 od = texture(tTransmittance, airUv(r - uGroundRadius, dot(p / r, uSun))).rgb;
+  vec3 od = textureLod(tTransmittance, airUv(r - uGroundRadius, dot(p / r, uSun)), 0.0).rgb;
   return exp(-(uMieCoeff * od.g + uRayleigh * od.r + uOzone * od.b));
 }
 

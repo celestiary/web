@@ -104,6 +104,22 @@ c 0.1, 0.4, 0.6 and 0.8, against the first cut's 0.14, 0.48, 0.65 and
 little optical depth.  The mirror was a scratch script, not kept; the calibration is
 stratiform only (a convective region's c is near 1 anyway).
 
+**The coverage map is read at its level 0 by name** (`textureLod`), as
+are the noise textures.  The map has mipmaps, and a plain `texture()` in
+the march's loop takes its level from the screen-space derivatives, which a
+GPU leaves undefined inside the loop's divergent control flow: on an M2 the
+march read a blurred level, whose coverage spread past each cloud, and the
+additive field turned it into a speckled, terraced skirt round every cloud
+(the review's "bubbles", 3.2 km over the sea off Baja on 2026-12-14; the
+first cut's field turned the same low coverage into sparse specks, its
+"stippled streaks").  SwiftShader computes the derivatives exactly, so no
+headless frame showed it; the M2's frames, the per-frame march
+(`?clouds=notemporal`) and Cesium on the page all did, which ruled out the
+history and the guest page.  The noise is also sampled near the eye
+(`noiseOrigin`, the eye snapped to the shape's period, which the detail's
+octaves tile), not from the body's centre, where the finest octave's
+coordinates reached a million texels.
+
 **The light march's first tap** is 80 m through the detailed field, then
 the shape's five geometric steps over the rest of the reach: the first
 step had been a 31st of the reach, 190 m, longer than the billows, which

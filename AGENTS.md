@@ -561,6 +561,15 @@ tried and dropped.
   zero (a star field at the keyed exposure is all under it), and the
   32×32 meter taps under 1% of the pixels. Never decide "nothing drawn"
   from pixel values; use the scene's readiness (`frameCanBeEmpty`).
+- **A `texture()` inside a shader's loop or branch can read the wrong mip
+  on a real GPU and not on SwiftShader:** implicit derivatives are undefined
+  in divergent control flow, and SwiftShader computes them anyway.  The
+  volumetric clouds' march read a blurred level of the mipmapped coverage
+  map on an M2 and drew a skirt round every cloud that no headless frame
+  showed (js/scene/atmos/clouds.md).  Read a mipmapped texture in a loop
+  with `textureLod` (or `textureGrad`); to bisect a GPU-only artifact, ask
+  the user for the same view with `?clouds=notemporal`, `?cesium=page` and
+  on production, as that hunt did.
 - **Real-GPU cost: ask the user for a `?perf=1` snapshot.** SwiftShader
   has the timer extension but its times are a CPU's emulation, so
   frame-rate questions (#189) go to the user's machine.  The overlay is
