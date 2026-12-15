@@ -24,16 +24,14 @@ the noise, `cloudPhase.earth.json` the droplets' phase function from
   tell it from low cloud (Follow-ups).
 - **Where the map says.**  The coverage map (`CloudMap`: the day's GIBS
   true colour unmixed over the Blue Marble, 16 km a texel) is the seed.
-  At a sample, the map's coverage c thresholds a tiling 3D noise: cloud
-  where the noise exceeds 1 − c.  The noise's distribution is equalised
-  (`cloudNoise.equalize`), so the share of the volume over the threshold
-  is c itself: a texel of coverage 0.4 is 40% cloud, as the shell drew it,
-  and the hand-off between the two keeps the sky's cloud.  The noise is
-  Schneider & Vos's Perlin-Worley (SIGGRAPH 2015, "The Real-Time
+  At a sample, the map's coverage c sets the threshold of a tiling 3D
+  noise field (below, [the shape](#the-shape)), calibrated so that the
+  sky seen from above is c: a texel of coverage 0.4 is 40% cloud, as the
+  shell drew it, and the hand-off between the two keeps the sky's cloud.
+  The noise is Schneider & Vos's (SIGGRAPH 2015, "The Real-Time
   Volumetric Cloudscapes of Horizon Zero Dawn"): a 128³ shape texture
-  repeating every 24 km (Perlin dilated by Worley billows, and Worley at
-  three frequencies) and a 32³ detail texture every 1.5 km, whose Worley
-  erodes the edges, wispy at the base and billowy above.  Built in JS a
+  repeating every 12 km (Perlin dilated by Worley billows, equalised, and
+  Worley at three frequencies) and a 32³ detail texture every 1.5 km.  Built in JS a
   slice a frame within a 6 ms budget (about a second of CPU on a laptop,
   three here), so the shell holds until they are in, then eases over to
   the volume in 1.5 s (`readiness`).
@@ -48,7 +46,84 @@ the noise, `cloudPhase.earth.json` the droplets' phase function from
 
 ## The model
 
-Every constant is physical and cited; the look follows from them.
+Every constant is physical and cited; the look follows from them, but for
+the cloud's shape, which is a noise field tuned by eye against photographs
+and other renderers (below).
+
+**The shape** (`extinction` in `CloudVolume.js`).  One signed field, d,
+thresholded softly: the density is smoothstep(−0.05, 0.15, d) of the
+type's extinction, and
+
+    d = s − (1 − c^1.75) + 0.35·(Worley FBM − mean) − pen(h) + detail
+
+where s is the equalised Perlin-Worley, the Worley FBM is the shape
+texture's other three channels (its billows, 3, 1.5 and 0.75 km across),
+and pen(h) a parabola in the height through the layer, h, least at 0.4 of
+it (0.15 where convective) and 0.25 more over its lowest eighth.  The
+detail is the detail texture's Worley FBM, its coordinates warped by the
+shape's Worley, plus an octave at 3.1 times the frequency warped by the
+first, its sign reversed at the base (wisps) and kept above (billows), at
+0.28 in d, read only near the surface.  **The wisps** are a third octave,
+at 8.7 times the detail's frequency and warped by the second, 0.12 in d,
+read only in the soft edge: the edge is wide (0.2 in d, as volmetric_cloud's
+is, 0.25), so a cloud's outskirts are a translucent band the fine octave
+breaks into strands, where the first cut of this field (an edge of 0.07)
+gave solid, chalk-like faces.  Half of their fineness is lost to the
+half-size march (`?clouds=full` shows it).  This is the additive field of
+shuya-tamaru's [volmetric_cloud](https://github.com/shuya-tamaru/volmetric_cloud)
+and Lovis Odin's Cloud Lab (as ported in
+[living-trees](https://github.com/lovisdotio/living-trees)): noise must beat
+a threshold that rises away from the cloud's middle, so the tops come out
+domed and the base flat, as a cumulus's is at its condensation level.
+
+**The first cut multiplied instead** (Schneider & Vos's form): the density
+was remap(s, 1 − c, 1) times a height profile flat from 0.1 to 0.85 of the
+layer, then eroded by the detail's remap.  The shape's features were 6 km
+across in a layer 1.6 km thick, so the noise hardly changed through it, and
+the profile cut each blob at the layer's top and base: flat-topped columns
+with vertical walls, the review's "pillboxes"
+(`screens/clouds-shape/user-view-before.png`, the view from
+https://celestiary.org/ at 30.6° N, 110.1° W, 1.9 km, 2026-12-14).  Halving
+the shape's scale alone gave smaller blobs still flat-topped and smooth; the
+subtracted profile rounds them, and the Worley billows and the warped
+detail give them their lobes (`user-view-after.png`).
+
+**Convective cloud** takes its top at the tower height (9 km) wherever the
+large-scale coverage says it is convective, and its penalty is weaker in
+those taller units, so the shape's strongest cells rise out of a deck as
+towers.  The first try of the additive field kept the first cut's top per
+column (rising with s), and with the penalty in that column's units the
+field folded into ledges.
+
+**The coverage's calibration.**  The billows and the detail widen a
+cloud's footprint, so the threshold is c^1.75, not c: measured on a CPU
+mirror of the field over a 48² grid of columns (a column cloud where its
+optical depth exceeds 1), the sky covered is 0.10, 0.36, 0.60 and 0.79 for
+c 0.1, 0.4, 0.6 and 0.8, against the first cut's 0.14, 0.48, 0.65 and
+0.78.  That was before the wisps' wider edge, whose thin fringe adds
+little optical depth.  The mirror was a scratch script, not kept; the calibration is
+stratiform only (a convective region's c is near 1 anyway).
+
+**The coverage map is read at its level 0 by name** (`textureLod`), as
+are the noise textures.  The map has mipmaps, and a plain `texture()` in
+the march's loop takes its level from the screen-space derivatives, which a
+GPU leaves undefined inside the loop's divergent control flow: on an M2 the
+march read a blurred level, whose coverage spread past each cloud, and the
+additive field turned it into a speckled, terraced skirt round every cloud
+(the review's "bubbles", 3.2 km over the sea off Baja on 2026-12-14; the
+first cut's field turned the same low coverage into sparse specks, its
+"stippled streaks").  SwiftShader computes the derivatives exactly, so no
+headless frame showed it; the M2's frames, the per-frame march
+(`?clouds=notemporal`) and Cesium on the page all did, which ruled out the
+history and the guest page.  The noise is also sampled near the eye
+(`noiseOrigin`, the eye snapped to the shape's period, which the detail's
+octaves tile), not from the body's centre, where the finest octave's
+coordinates reached a million texels.
+
+**The light march's first tap** is 80 m through the detailed field, then
+the shape's five geometric steps over the rest of the reach: the first
+step had been a 31st of the reach, 190 m, longer than the billows, which
+came out flat-lit.
 
 **Extinction** from the liquid-water content and droplet size, σ = 3·Q·LWC
 / (4·ρ·r_eff), Q the extinction efficiency, 2 for droplets much larger
@@ -236,8 +311,18 @@ frame loop's budget.
   rays went missing (measured over the horizon band of the review's view:
   the old march's mean luma 35, the leaping one's 136, this one's 32,
   and with a budget of 240 steps 31, so the budget reaches the slab's far
-  end).  Each cloud sample costs 5 light samples of the shape toward the
-  Sun.  Rays that miss the layer, or hit the ground before it, cost a
+  end).  **The contact counts the detail's reach** (the field's d over −0.2): the
+  detail can add to the shape's edge as well as erode it, so the coarse
+  march and its bisection go by the shape widened by what the detail can
+  add; staying fine counts from half that (d over −0.1).  Staying fine
+  through all of the widened shape ran the budget out a set depth into a
+  deck near its threshold and printed contours (the hurricane's tops from
+  12 km); going coarse at d ≤ 0 leapt over the far clouds' lobes.  **Through
+  thin cloud the fine step stretches** to four times FINE_MAX (the last
+  sample under a third of its type's extinction), so a tower's thin flanks
+  don't spend the budget.  Each cloud sample costs one shape read, two
+  detail reads near the surface (three in the soft edge), and 6 light samples toward the Sun (one
+  detailed).  The new shape's cost on a real GPU is not measured yet.  Rays that miss the layer, or hit the ground before it, cost a
   sphere test.
 - **Temporal reprojection:** the march's start is jittered each frame
   into a raw target, and a resolve pass blends the previous frame's

@@ -39,6 +39,18 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### Rounder, billowier clouds up close
+
+Earth's clouds seen from inside the air were flat-topped slabs with straight sides. They now have domed, lumpy tops,
+flat bases and wispy edges, like real cumulus, still where the day's satellite picture puts them.
+
+- Date: 2026-12-14
+- PR: [#420](https://github.com/celestiary/web/pull/420)
+- Issue: [#169](https://github.com/celestiary/web/issues/169)
+- Epic: [#111](https://github.com/celestiary/web/issues/111) Gas giants, rings, auroras, clouds
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@30.5956,-110.0956,1.889km;t=9844.414666jd;cq=0.0354,0.8069,0.4802,0.3422;fov=45deg;s=alpoGLF;info:closed)
+- Featured: yes
+
 ### No hole in Earth's ground when you zoom fast from high up
 
 Zooming in and out quickly or shaking the camera high over Earth, most of all over the night side, could open a round hole in the

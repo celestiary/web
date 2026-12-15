@@ -3,8 +3,8 @@ import {
 } from './CloudShell.js'
 import {Matrix3, Vector3, Vector4} from 'three'
 import {
-  DEFAULT_SCALE, MOVING_FRAMES, STILL_EYE_M, STILL_FRAMES, STILL_ROTATION, STILL_SUN_RAD, cloudOptions, historyFrames,
-  inputsUnchanged, volumeShare,
+  DEFAULT_SCALE, DETAIL_SCALE_M, MOVING_FRAMES, SHAPE_SCALE_M, STILL_EYE_M, STILL_FRAMES, STILL_ROTATION, STILL_SUN_RAD,
+  cloudOptions, historyFrames, inputsUnchanged, noiseOrigin, volumeShare,
 } from './CloudVolume.js'
 
 
@@ -124,5 +124,20 @@ describe('inputsUnchanged', () => {
     expect(inputsUnchanged(a, inputs({map: 4}))).toBe(false)
     expect(inputsUnchanged(a, inputs({width: 736}))).toBe(false)
     expect(inputsUnchanged(a, inputs({atmosphere: {...tables, multiScatter: {}}}))).toBe(false)
+  })
+})
+
+
+describe('noiseOrigin', () => {
+  it('is near the eye, on whole periods of the shape and the detail, so the noise does not shift', () => {
+    const eye = new Vector3(-4.1e6, 2.6e6, -4.3e6)
+    const o = noiseOrigin(eye, new Vector3())
+    expect(o.distanceTo(eye)).toBeLessThan(SHAPE_SCALE_M)
+    for (const c of [o.x, o.y, o.z]) {
+      expect(Number.isInteger(c / SHAPE_SCALE_M)).toBe(true)
+      expect(Number.isInteger(c / DETAIL_SCALE_M)).toBe(true)
+    }
+    // The detail's octaves (3 and 9 times its frequency) tile with it.
+    expect(Number.isInteger(SHAPE_SCALE_M / DETAIL_SCALE_M)).toBe(true)
   })
 })
