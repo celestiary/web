@@ -39,6 +39,18 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### No holes in the clouds beside you when you fly just above them
+
+Flying a few hundred metres over the top of a cloud deck, clear patches with straight edges could open in the clouds beside you,
+and as you came lower the clouds in the distance went missing. They're there now.
+
+- Date: 2026-12-15
+- PR: [#421](https://github.com/celestiary/web/pull/421)
+- Issue: [#169](https://github.com/celestiary/web/issues/169)
+- Epic: [#111](https://github.com/celestiary/web/issues/111) Gas giants, rings, auroras, clouds
+- Permalink: [Open this view](https://celestiary.org/#sun/earth@40.2039,-109.2496,2.235km;t=9845.270062jd;cq=0.2013,0.4373,0.3708,0.7942;fov=45deg;s=alpoGvLF;time:pause)
+- Kind: fix
+
 ### Rounder, billowier clouds up close
 
 Earth's clouds seen from inside the air were flat-topped slabs with straight sides. They now have domed, lumpy tops,

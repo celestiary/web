@@ -320,7 +320,18 @@ frame loop's budget.
   12 km); going coarse at d ≤ 0 leapt over the far clouds' lobes.  **Through
   thin cloud the fine step stretches** to four times FINE_MAX (the last
   sample under a third of its type's extinction), so a tower's thin flanks
-  don't spend the budget.  Each cloud sample costs one shape read, two
+  don't spend the budget.  **Empty fine steps grow** by 1.5 each, up to
+  the coarse step (`EMPTY_GROW`), and a grown step that lands in cloud
+  finds the face by bisection on the detailed field, so faces don't band.
+  A ray grazing a deck's top just under the eye stays fine through the
+  widened shape where the detail leaves no cloud, and at 20 to 60 m a step
+  it spent 53 to 60 of its 80 on that air and stopped 2 km into a 6 km
+  ray: a clear hole with straight edges beside the eye, and the far
+  clouds missing from a lower eye (Utah from 2.2 to 2.6 km, #421).  With
+  them growing, those rays reach the cloud in about 40.  The loop runs
+  to MAX_STEPS, which is the budget, so a ray that runs out leaves the
+  loop at `i = uSteps − 1` without the budget's break: count the steps to
+  see it.  Each cloud sample costs one shape read, two
   detail reads near the surface (three in the soft edge), and 6 light samples toward the Sun (one
   detailed).  The new shape's cost on a real GPU is not measured yet.  Rays that miss the layer, or hit the ground before it, cost a
   sphere test.
