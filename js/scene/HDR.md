@@ -1439,6 +1439,35 @@ a second (tau 0.3 s), as the prediction counts the discs' anchors and not
 the frame's percentiles.  Measured, before and after, in the PR
 ([#220](https://github.com/celestiary/web/pull/220)).
 
+**A flight from the homepage adapts as a quick camera does**
+(`js/scene/flightExposure.js`; `Celestiary._flyTo`).  From the homepage the
+camera starts at the Sun's stopped-down disc, and the blend above ran from
+that exposure to Earth's sunlit disc's through the whole flight, both
+twenty stops or more too dark for a star: the space crossed was black (the
+user's report: "a new user doesn't know that there might be stars to
+see").  Measured headless on the Earth card's flight, the limiting
+magnitude at 40% of the way was −16.  A flight (a homepage card, a
+homepage search result) instead:
+
+- lets the meter go on reading, with a camera's adaptation
+  (`FLIGHT_ADAPTATION`: 0.12 s up, 0.05 s down, 0.08 s for the exposure)
+  in place of the eye's 0.75, 0.15 and 0.25 s;
+- brings the arrival's exposure in as the destination's disc grows to its
+  size on arriving (`flightWeight`: the size ratio squared, near its share
+  of the frame, or the progress to the eighth, whichever is more), so the
+  frame is exposed for the star field while the body is a point;
+- drops a reading of a frame drawn on the flight that lands after it (a
+  frame of space read after arriving set the goal to the dark, and Earth
+  went white).
+
+`?flightExposure=` chooses the mode: `fast` (the default: the star field at
+the dark-adapted eye's exposure, limiting magnitude 5.3 mid-flight at
+640×400), `over` (`FLIGHT_OVER_STOPS`, 3 stops over that where the frame is
+dark, fading out between 6 and 12 stops under the dark ceiling and as the
+arrival comes in: 6.6, the Milky Way's glow showing), and `eye` (as a go,
+the blend by progress with the meter held, as before).  A go (`g`, a
+click) is unchanged.
+
 ### Pre-exposure
 
 [#157](https://github.com/celestiary/web/issues/157).  **The buffer holds

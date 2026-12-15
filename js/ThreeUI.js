@@ -33,8 +33,9 @@ import {
   adaptMeterGain, approachExposure, arrivalGain, easeExposure, exposureAt, exposureRelative,
   LIMITING_MAGNITUDE, PHYSICAL_SKY_GAIN, STAR_MAX_SIZE_PX, SUN_DISC_RADIANCE, frameCanBeEmpty, galaxyGain, illuminanceRatio,
   limitingMagnitude, luminousDiscGain, meanLogLuminance, meteredGain, skyExposure, skyGain, starClipZ, starSprite,
-  sunlitBodyCap, sunlitBodyGain,
+  sunlitBodyCap, sunlitBodyGain, METER_GAIN_MAX,
 } from './scene/exposure.js'
+import {flightBoost, flightMode, flightWeight} from './scene/flightExposure.js'
 import {clampEv, renderExposure} from './scene/evCompensation.js'
 import {clampStarMag} from './scene/starMagnitude.js'
 import {NAKED_EYE, clampField, instrumentFieldRange, instrumentStarGain} from './scene/observer/instrument.js'
@@ -176,6 +177,9 @@ export default class ThreeUi {
     // exposure the frame would have without it.
     this._approach = null
     this._liveExposure = null
+    // How a flight from the homepage adapts (flightExposure.js:
+    // `?flightExposure=fast|over|eye`).
+    this.flightMode = flightMode(params.get('flightExposure'))
     // Which frames the meter samples (meterReadback.js).
     this._meterCadence = new MeterCadence()
     // How many readings the meter has taken: one after a view changes says
@@ -1082,7 +1086,7 @@ export default class ThreeUi {
     // space with its own, slower time constant: the eye adapting to a dark
     // scene.  How fast is the observer's (the instrument's adaptation), not
     // the scene's.
-    const adaptation = this.instrument.adaptation
+    const adaptation = this._approach?.flight?.adaptation ?? this.instrument.adaptation
     this._meterGain = adaptMeterGain(this._meterGain, this._meterGainGoal, dt, adaptation)
     // The user's compensation, one multiplier over the metered exposure.
     const exposureGoal = renderExposure(this._exposureGoal, this._meterGain, this._evStops)
@@ -1130,8 +1134,12 @@ export default class ThreeUi {
    * @param {Vector3} arrivalWorld Where the camera arrives, world
    * @param {object} tween The travel (camera.js newCameraGoToTween), with
    *   travelProgress; the approach lasts while it's the camera's tween
+   * @param {object} [opts]
+   * @param {boolean} [opts.flight] A flight from the homepage
+   *   (Celestiary._flyTo): the meter goes on reading, quickly, and the
+   *   arrival's exposure comes in as the body's disc grows (flightExposure.js)
    */
-  approach(body, arrivalWorld, tween) {
+  approach(body, arrivalWorld, tween, {flight = false} = {}) {
     this._approach = null
     this._liveExposure = null
     if (!tween?.travelProgress || !(body?.props?.radius?.scalar > 0) || body.props.type === 'star') {
@@ -1161,7 +1169,8 @@ export default class ThreeUi {
     if (!(gain > 0)) {
       return
     }
-    this._approach = {body, tween, gain}
+    const arrivalRadius = Math.asin(Math.min(body.props.radius.scalar / arrivalWorld.distanceTo(centre), 1))
+    this._approach = {body, tween, gain, arrivalRadius, flight: flight ? this.flightMode : null}
     this._liveExposure = this.renderer.toneMappingExposure
   }
 
@@ -1210,7 +1219,11 @@ export default class ThreeUi {
     const progress = a.tween.travelProgress()
     if (targets.tween === a.tween && targets.obj === a.body) {
       this._liveExposure = live
-      return approachExposure(live, renderExposure(this._exposureGoal, a.gain, this._evStops), progress)
+      const arrival = renderExposure(this._exposureGoal, a.gain, this._evStops)
+      if (a.flight) {
+        return this._flightStep(a, live, arrival, progress)
+      }
+      return approachExposure(live, arrival, progress)
     }
     this._approach = null
     this._liveExposure = null
@@ -1222,6 +1235,30 @@ export default class ThreeUi {
     }
     // Interrupted: from here the exposure eases to the meter's.
     return this.renderer.toneMappingExposure
+  }
+
+
+  /**
+   * A flight's exposure (flightExposure.js): the live meter's, quick, while
+   * the destination is small, boosted over the dark-adapted eye in the
+   * `over` mode where the frame is dark, and the arrival's as its disc
+   * grows to its size on arriving.
+   *
+   * @param {object} a The approach
+   * @param {number} live The meter's exposure this frame
+   * @param {number} arrival The arrival's
+   * @param {number} progress The travel's
+   * @returns {number}
+   */
+  _flightStep(a, live, arrival, progress) {
+    a.body.getWorldPosition(this._exposureBodyPos)
+    const dist = this._exposureBodyPos.distanceTo(this.camera.getWorldPosition(this._flightCameraPos ??= new Vector3()))
+    const radius = Math.asin(Math.min(a.body.props.radius.scalar / Math.max(dist, 1e-30), 1))
+    const weight = flightWeight(radius, a.arrivalRadius, progress)
+    const keyedOverEarth = this._exposureGoal / exposureAt(ASTRO_UNIT_METER)
+    const boost = flightBoost(this._meterGain, METER_GAIN_MAX / keyedOverEarth, a.flight.overStops, weight)
+    this._flightLast = {radius, weight, boost}
+    return approachExposure(live * boost, arrival, weight)
   }
 
 
@@ -1477,8 +1514,13 @@ export default class ThreeUi {
       galaxyWeight: this._galaxyOutsideWeight(),
       pixelRatio: this.renderer.getPixelRatio(),
       // Rendered on the way to a body (approach), whose arrival sets the
-      // gain: its reading is of a frame that is gone by then.
-      approach: Boolean(this._approach),
+      // gain: its reading is of a frame that is gone by then.  A flight's
+      // reads on (flightExposure.js).
+      approach: Boolean(this._approach && !this._approach.flight),
+      // A flight's reading counts only while that flight lasts: one landing
+      // after it is of space, and set the arrival's goal to the dark (Earth
+      // white on arriving).
+      flight: this._approach?.flight ? this._approach : null,
     }
   }
 
@@ -1523,7 +1565,7 @@ export default class ThreeUi {
       latency: this._meterLatency ?? 0,
       gain,
     }
-    if (Number.isFinite(gain) && !ctx.approach) {
+    if (Number.isFinite(gain) && !ctx.approach && (!ctx.flight || ctx.flight === this._approach)) {
       this._meterGainGoal = gain
     }
   }
