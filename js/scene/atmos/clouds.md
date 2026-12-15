@@ -51,8 +51,8 @@ the cloud's shape, which is a noise field tuned by eye against photographs
 and other renderers (below).
 
 **The shape** (`extinction` in `CloudVolume.js`).  One signed field, d,
-thresholded softly: the density is smoothstep(0, 0.07, d) of the type's
-extinction, and
+thresholded softly: the density is smoothstep(−0.05, 0.15, d) of the
+type's extinction, and
 
     d = s − (1 − c^1.75) + 0.35·(Worley FBM − mean) − pen(h) + detail
 
@@ -63,7 +63,13 @@ it (0.15 where convective) and 0.25 more over its lowest eighth.  The
 detail is the detail texture's Worley FBM, its coordinates warped by the
 shape's Worley, plus an octave at 3.1 times the frequency warped by the
 first, its sign reversed at the base (wisps) and kept above (billows), at
-0.28 in d, read only near the surface.  This is the additive field of
+0.28 in d, read only near the surface.  **The wisps** are a third octave,
+at 8.7 times the detail's frequency and warped by the second, 0.12 in d,
+read only in the soft edge: the edge is wide (0.2 in d, as volmetric_cloud's
+is, 0.25), so a cloud's outskirts are a translucent band the fine octave
+breaks into strands, where the first cut of this field (an edge of 0.07)
+gave solid, chalk-like faces.  Half of their fineness is lost to the
+half-size march (`?clouds=full` shows it).  This is the additive field of
 shuya-tamaru's [volmetric_cloud](https://github.com/shuya-tamaru/volmetric_cloud)
 and Lovis Odin's Cloud Lab (as ported in
 [living-trees](https://github.com/lovisdotio/living-trees)): noise must beat
@@ -94,7 +100,8 @@ cloud's footprint, so the threshold is c^1.75, not c: measured on a CPU
 mirror of the field over a 48² grid of columns (a column cloud where its
 optical depth exceeds 1), the sky covered is 0.10, 0.36, 0.60 and 0.79 for
 c 0.1, 0.4, 0.6 and 0.8, against the first cut's 0.14, 0.48, 0.65 and
-0.78.  The mirror was a scratch script, not kept; the calibration is
+0.78.  That was before the wisps' wider edge, whose thin fringe adds
+little optical depth.  The mirror was a scratch script, not kept; the calibration is
 stratiform only (a convective region's c is near 1 anyway).
 
 **The light march's first tap** is 80 m through the detailed field, then
@@ -298,7 +305,7 @@ frame loop's budget.
   thin cloud the fine step stretches** to four times FINE_MAX (the last
   sample under a third of its type's extinction), so a tower's thin flanks
   don't spend the budget.  Each cloud sample costs one shape read, two
-  detail reads near the surface, and 6 light samples toward the Sun (one
+  detail reads near the surface (three in the soft edge), and 6 light samples toward the Sun (one
   detailed).  The new shape's cost on a real GPU is not measured yet.  Rays that miss the layer, or hit the ground before it, cost a
   sphere test.
 - **Temporal reprojection:** the march's start is jittered each frame

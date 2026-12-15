@@ -953,9 +953,11 @@ float jitter(vec2 frag) {
 #define BILLOW 0.35
 #define DETAIL_AMP 0.28
 #define DETAIL_WARP 0.08
-#define EDGE 0.07
+#define EDGE_IN 0.15
+#define EDGE_OUT 0.05
+#define WISP_AMP 0.12
 #define DETAIL_REACH 0.2
-// The Worley FBMs' means, so the noise adds about nothing on average.
+// Worley FBM means.
 #define SHAPE_WORLEY_MEAN 0.484
 #define DETAIL_WORLEY_MEAN 0.495
 
@@ -985,9 +987,9 @@ float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
   float pen = mix(PEN_STRATUS, PEN_TOWER, conv) * e * e + 0.25 * (1.0 - smoothstep(0.0, 0.12, hf));
   float worleyFbm = dot(s.gba, vec3(0.625, 0.25, 0.125)) - SHAPE_WORLEY_MEAN;
   float d = s.r - (1.0 - coverageCurve(c)) + BILLOW * worleyFbm - pen;
-  shape = d + DETAIL_REACH;
+  shape = d + DETAIL_REACH + EDGE_OUT;
   if (shape <= 0.0) return 0.0;
-  if (withDetail && d < EDGE + DETAIL_REACH) {
+  if (withDetail && d < EDGE_IN + DETAIL_REACH) {
     // Warped detail and an octave above it: wisps at the base, billows above.
     vec3  q = p / uDetailScale + DETAIL_WARP * (s.gba - SHAPE_WORLEY_MEAN);
     vec4  d1 = texture(tDetail, q);
@@ -995,8 +997,13 @@ float extinction(vec3 p, bool withDetail, out float conv, out float shape) {
     float f1 = dot(d1.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
     float f2 = dot(d2.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN;
     d += DETAIL_AMP * (f1 * (2.0 * clamp(hf * 4.0, 0.0, 1.0) - 1.0) + 0.4 * f2);
+    // Wisps (clouds.md).
+    if (abs(d - 0.5 * (EDGE_IN - EDGE_OUT)) < 0.5 * (EDGE_IN + EDGE_OUT) + WISP_AMP) {
+      vec4 d3 = texture(tDetail, q * 8.7 + 0.15 * d2.brg);
+      d += WISP_AMP * (dot(d3.rgb, vec3(0.625, 0.25, 0.125)) - DETAIL_WORLEY_MEAN);
+    }
   }
-  return smoothstep(0.0, EDGE, d) * mix(uExtinction.x, uExtinction.y, conv);
+  return smoothstep(-EDGE_OUT, EDGE_IN, d) * mix(uExtinction.x, uExtinction.y, conv);
 }
 
 // The cloud's optical depth from p toward the Sun: LIGHT_STEPS samples of
