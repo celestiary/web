@@ -265,7 +265,9 @@ export const RUNTIME_BUDGET = {
   // The Sun's history (#384) is five links in its descriptor, 0.5 KB of
   // bodies.json gzipped, with the panel's code (measured here 1,062.9
   // before and 1,063.6 after, with a favicon request CI doesn't count): 1,057.
-  ready: {requests: 28, kb: 1057},
+  // A flight's exposure from the homepage (scene/flightExposure.js, about
+  // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.
+  ready: {requests: 28, kb: 1058},
   // After #259: 39 requests, 3,918 KB.  Raised from #258's 29 requests:
   // the catalogue's faint tiers are 12 packs where stars.dat was one file,
   // by design (a deep link needs only its field's; DESIGN.md "The star
