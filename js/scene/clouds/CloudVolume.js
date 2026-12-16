@@ -925,6 +925,8 @@ uniform float uMaxDistance;
 #define FINE_MAX 60.0
 #define THIN_STRETCH 4.0
 #define FINE_MISSES 6
+// An empty fine step's growth, to the coarse step (clouds.md, cost).
+#define EMPTY_GROW 1.5
 #define LIGHT_STEPS 5
 #define NEAR_LIGHT 80.0
 // The distance channel's unit: km, within half-float's range.
@@ -1209,6 +1211,7 @@ void main() {
   float ds = coarse;
   int misses = 0;
   float thin = 1.0;
+  float grow = 1.0;
   for (int i = 0; i < MAX_STEPS; i++) {
     if (i >= uSteps || t >= end || T < 0.005) break;
     vec3  p = uEye + dir * t;
@@ -1220,17 +1223,28 @@ void main() {
     // several (the march leaves a thick cloud within a few, at a
     // transmittance of 0.005).
     // The fine step stretches through thin cloud (clouds.md, cost).
-    ds = isFine ? min(coarse * 0.25, FINE_MAX * mix(THIN_STRETCH, 1.0, smoothstep(0.0, 0.33, thin))) : coarse;
+    float lastDs = ds;
+    ds = isFine ? min(min(coarse * 0.25, FINE_MAX * mix(THIN_STRETCH, 1.0, smoothstep(0.0, 0.33, thin))) * grow, coarse) : coarse;
     float ext = extinction(p, isFine, conv, shape);
+    if (ext > 0.0 && grow > 1.0) {
+      // Cloud after grown empty steps: its face by bisection, on the detail.
+      float lo = t - lastDs;
+      float hi = t;
+      for (int b = 0; b < BISECT; b++) {
+        float mid = 0.5 * (lo + hi);
+        if (extinction(uEye + dir * mid, true, conv, shape) > 0.0) {
+          hi = mid;
+        } else {
+          lo = mid;
+        }
+      }
+      t = hi;
+      grow = 1.0;
+      continue;
+    }
     thin = ext / mix(uExtinction.x, uExtinction.y, conv);
     if (shape > 0.0 && !isFine) {
-      // Contact: the cloud's near face is within the coarse step behind,
-      // found by bisection (BISECT reads of the shape, each halving the
-      // interval), and the march comes on fine from there.  The first cut
-      // backed up the whole step and re-marched it fine, 8 to 17 samples
-      // with their light steps per contact, so a ray grazing a broken
-      // deck spent its budget on the wisps near the eye and never reached
-      // the clouds at the horizon.
+      // Contact: the near face by bisection on the shape, then fine (clouds.md, cost).
       float lo = max(t - coarse, start);
       float hi = t;
       for (int b = 0; b < BISECT; b++) {
@@ -1246,19 +1260,15 @@ void main() {
       fineUntil = hi;
       isFine = true;
       misses = 0;
+      grow = 1.0;
       continue;
     }
     if (ext <= 0.0) {
-      // Clear fine steps count only past the contact sample, and only
-      // where the shape itself is clear: the detail noise erodes the
-      // shape's outskirts, so the first fine steps into a cloud are
-      // clear, and a march that went coarse on those leapt over the
-      // cloud's body behind them (the far clouds along a grazing ray
-      // went missing).  Staying fine counts
-      // half the detail's reach (clouds.md, cost).
+      // Clear fine steps count past the contact, where the shape is clear (clouds.md, cost).
       if (isFine && t >= fineUntil && shape <= 0.5 * DETAIL_REACH && ++misses > FINE_MISSES) {
         isFine = false;
       }
+      grow = isFine ? grow * EMPTY_GROW : 1.0;
     } else {
       misses = 0;
       float r = length(p);
