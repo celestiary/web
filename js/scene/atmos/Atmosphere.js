@@ -22,6 +22,7 @@ import {
 import {PHYSICAL_SKY_GAIN, skyGain} from '../exposure.js'
 import {EYE_GLSL} from '../eye.js'
 import {EMITTED_GLSL, LUMINOUS_SHOULDER_GLSL, NEUTRAL_GLSL, absoluteUniforms} from '../hdr.js'
+import {COMPRESS_GLSL} from '../flightExposure.js'
 import {NIGHT_SKY_GLSL} from '../nightSky.js'
 import {sphere} from '../shapes'
 import {MIE_PHASE_GLSL, OZONE_GLSL, PEAK_TAU_MAX, STEP_INTEGRAL_GLSL, mieParams} from './AtmospherePrecompute.js'
@@ -456,6 +457,9 @@ export function newAtmospherePass() {
       // How much of the pass to apply, 0 to 1: less while a Cesium layer's
       // own atmosphere fades in over it (CesiumLayers.atmosphereShare).
       uAtmStrength: {value: 1.0},
+      // A flight's highlight compression before the tone map, 0 to 1
+      // (flightExposure.js compressHighlights; ThreeUi._flightStep).
+      uFlightCompress: {value: 0.0},
       // 1: tDiffuse is the linear HDR scene, in exposure units, and this pass
       // composites the sky with it there and tone-maps once, last (HDR.md).
       // 0: the LDR fallback: tDiffuse holds display values; no tone map.
@@ -676,6 +680,7 @@ void cloudRead(vec2 uv, float tEnd, out vec4 cloud, out vec2 data) {
 #define SEG_STEPS 16
 
 ${NEUTRAL_GLSL}
+${COMPRESS_GLSL}
 ${DEFAULT_TONE_MAP_GLSL}
 ${MIE_PHASE_GLSL}
 ${OZONE_GLSL}
@@ -780,7 +785,7 @@ vec4 sceneToScreen(vec3 scene, vec3 night) {
     return vec4(uDebug < 7.5 ? scene + night : night, 1.0);
   }
   if (uHdr > 0.5) {
-    return screenOut(encodeOut(overNight(finalToneMap(scene), night)));
+    return screenOut(encodeOut(overNight(finalToneMap(flightCompress(scene)), night)));
   }
   return screenOut(encodeOut(scene));
 }
@@ -793,7 +798,7 @@ vec4 sceneToScreen(vec3 scene, vec3 night) {
 // added to it.
 vec4 atmToScreen(vec3 scene, vec3 sky, vec3 transmittance, vec3 night) {
   if (uHdr > 0.5) {
-    return screenOut(encodeOut(overNight(finalToneMap(mix(scene, sky + scene * transmittance, uAtmStrength)), night)));
+    return screenOut(encodeOut(overNight(finalToneMap(flightCompress(mix(scene, sky + scene * transmittance, uAtmStrength))), night)));
   }
   return screenOut(encodeOut(mix(scene, finalToneMap(sky) + scene * transmittance, uAtmStrength)));
 }

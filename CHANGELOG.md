@@ -43,7 +43,8 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 Flying from the homepage to a planet now shows the star field on the way. The exposure used to stay set for the Sun's
 glare until the planet filled the view, so the space between was black; now it adapts quickly, like a camera, to the
-dark sky the camera crosses, and comes to the planet's exposure as it grows.
+dark sky the camera crosses. The planet comes in overexposed but with its clouds showing, the brightest stars still
+round it, and settles to its own exposure as you arrive.
 
 - Date: 2026-12-16
 - PR: [#422](https://github.com/celestiary/web/pull/422)

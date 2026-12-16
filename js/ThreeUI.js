@@ -35,7 +35,7 @@ import {
   limitingMagnitude, luminousDiscGain, meanLogLuminance, meteredGain, skyExposure, skyGain, starClipZ, starSprite,
   sunlitBodyCap, sunlitBodyGain, METER_GAIN_MAX,
 } from './scene/exposure.js'
-import {flightBoost, flightMode, flightWeight} from './scene/flightExposure.js'
+import {flightBoost, flightCompression, flightExposure, flightMode, flightSpanStops} from './scene/flightExposure.js'
 import {clampEv, renderExposure} from './scene/evCompensation.js'
 import {clampStarMag} from './scene/starMagnitude.js'
 import {NAKED_EYE, clampField, instrumentFieldRange, instrumentStarGain} from './scene/observer/instrument.js'
@@ -1212,6 +1212,9 @@ export default class ThreeUi {
    */
   _approachStep(live) {
     const a = this._approach
+    if (!a?.flight) {
+      this._setFlightCompression(0)
+    }
     if (!a) {
       this._liveExposure = null
       return live
@@ -1239,10 +1242,11 @@ export default class ThreeUi {
 
 
   /**
-   * A flight's exposure (flightExposure.js): the live meter's, quick, while
-   * the destination is small, boosted over the dark-adapted eye in the
-   * `over` mode where the frame is dark, and the arrival's as its disc
-   * grows to its size on arriving.
+   * A flight's exposure (flightExposure.js): the sky's, the live meter's
+   * held at the most it reached (boosted over the dark-adapted eye in the
+   * `over` mode), until the destination's disc is big enough, then down to
+   * the arrival's by stops as the disc grows, its highlights compressed in
+   * the final pass (uFlightCompress) while it's over.
    *
    * @param {object} a The approach
    * @param {number} live The meter's exposure this frame
@@ -1254,11 +1258,25 @@ export default class ThreeUi {
     a.body.getWorldPosition(this._exposureBodyPos)
     const dist = this._exposureBodyPos.distanceTo(this.camera.getWorldPosition(this._flightCameraPos ??= new Vector3()))
     const radius = Math.asin(Math.min(a.body.props.radius.scalar / Math.max(dist, 1e-30), 1))
-    const weight = flightWeight(radius, a.arrivalRadius, progress)
+    const span = flightSpanStops(radius, a.arrivalRadius, progress)
     const keyedOverEarth = this._exposureGoal / exposureAt(ASTRO_UNIT_METER)
-    const boost = flightBoost(this._meterGain, METER_GAIN_MAX / keyedOverEarth, a.flight.overStops, weight)
-    this._flightLast = {radius, weight, boost}
-    return approachExposure(live * boost, arrival, weight)
+    a.skyGain = Math.max(a.skyGain ?? 0, this._meterGain)
+    a.sky = Math.max(a.sky ?? 0, live)
+    const boost = flightBoost(a.skyGain, METER_GAIN_MAX / keyedOverEarth, a.flight.overStops, progress ** 8)
+    const exposure = flightExposure(a.sky * boost, arrival, span)
+    const compress = flightCompression(exposure, arrival)
+    this._setFlightCompression(compress)
+    this._flightLast = {radius, span, boost, compress, overStops: Math.log2(exposure / arrival)}
+    return exposure
+  }
+
+
+  /** @param {number} strength The final pass's highlight compression, 0 to 1 */
+  _setFlightCompression(strength) {
+    const u = this._atmMesh?.material?.uniforms?.uFlightCompress
+    if (u) {
+      u.value = strength
+    }
   }
 
 
