@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "id": "2026-12-16-stars-on-the-way-from-the-homepage",
+      "date": "2026-12-16",
+      "headline": "Stars on the way from the homepage",
+      "text": "Flying from the homepage to a planet now shows the star field on the way. The exposure used to stay set for the Sun's glare until the planet filled the view, so the space between was black; now it adapts quickly, like a camera, to the dark sky the camera crosses. The planet comes in overexposed but with its clouds showing, the brightest stars still round it, and settles to its own exposure as you arrive.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 422,
+          "url": "https://github.com/celestiary/web/pull/422"
+        }
+      ],
+      "epic": {
+        "number": 118,
+        "title": "Navigation, time and sharing",
+        "url": "https://github.com/celestiary/web/issues/118"
+      },
+      "permalink": null,
+      "image": null
+    },
+    {
       "id": "2026-12-15-no-holes-in-the-clouds-beside-you-when-you-fly",
       "date": "2026-12-15",
       "headline": "No holes in the clouds beside you when you fly just above them",

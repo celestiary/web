@@ -39,6 +39,19 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### Stars on the way from the homepage
+
+Flying from the homepage to a planet now shows the star field on the way. The exposure used to stay set for the Sun's
+glare until the planet filled the view, so the space between was black; now it adapts quickly, like a camera, to the
+dark sky the camera crosses. The planet comes in overexposed but with its clouds showing, the brightest stars still
+round it, and settles to its own exposure as you arrive.
+
+- Date: 2026-12-16
+- PR: [#422](https://github.com/celestiary/web/pull/422)
+- Epic: [#118](https://github.com/celestiary/web/issues/118) Navigation, time and sharing
+- Permalink: none
+- Kind: feature
+
 ### No holes in the clouds beside you when you fly just above them
 
 Flying a few hundred metres over the top of a cloud deck, clear patches with straight edges could open in the clouds beside you,

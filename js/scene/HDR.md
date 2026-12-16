@@ -1439,6 +1439,56 @@ a second (tau 0.3 s), as the prediction counts the discs' anchors and not
 the frame's percentiles.  Measured, before and after, in the PR
 ([#220](https://github.com/celestiary/web/pull/220)).
 
+**A flight from the homepage adapts as a quick camera does**
+(`js/scene/flightExposure.js`; `Celestiary._flyTo`).  From the homepage the
+camera starts at the Sun's stopped-down disc, and the blend above ran from
+that exposure to Earth's sunlit disc's through the whole flight, both
+twenty stops or more too dark for a star: the space crossed was black (the
+user's report: "a new user doesn't know that there might be stars to
+see").  Measured headless on the Earth card's flight, the limiting
+magnitude at 40% of the way was −16.  A flight (a homepage card, a
+homepage search result) instead:
+
+- lets the meter go on reading, with a camera's adaptation
+  (`FLIGHT_ADAPTATION`: 0.12 s up, 0.05 s down, 0.08 s for the exposure)
+  in place of the eye's 0.75, 0.15 and 0.25 s, and holds the sky's
+  exposure at the most it reached, so the destination's own light, as its
+  disc grows, doesn't stop it down;
+- lets the destination's exposure in as a cap on the sky's, five stops
+  over the arrival's per halving of the disc's size on arriving
+  (`flightSpanStops`): Earth from the Sun is some 20 stops under the sky,
+  so the cap comes in with its disc at 6% of its arriving size, is at 16.6
+  stops at 10%, 10 at a quarter, 5 at half and none on arriving.  So Earth
+  first shows overexposed, with the brightest stars still out round it
+  (the maintainer's ask: "some clue that you're seeing earth's
+  surface/clouds while you're still seeing stars");
+- compresses the highlights before the tone map while the frame is over
+  the arrival's exposure (`compressHighlights`, `uFlightCompress` in the
+  atmosphere pass, full from 3 stops over and none at the arrival's): over
+  a knee of 0.25 the brightest channel goes logarithmically, a fifth of a
+  knee per stop, so the 19 stops up to a cloud at the sky's exposure fit
+  under PBR Neutral's white and a cloud stands 0.2 over the sea however
+  overexposed.  Without it the disc was white until a few stops over;
+- drops a reading of a frame drawn on the flight that lands after it (a
+  frame of space read after arriving set the goal to the dark, and Earth
+  went white).
+
+Measured headless on the Earth card's flight (640×400, `?cesium=page`,
+its clock held to 25 ms a frame so SwiftShader drew each stage): at 15.6
+stops over, Earth 34 px across with its clouds' pattern and stars to
+magnitude 3.1 round it; at 12, the stars gone but for a few (limit 0.3), the bands
+clear; at 4, the disc 145 px across, seas and cloud bands as on arriving, lighter.
+The first cap, 2.5 stops a halving, had the stars gone (limit −4) before
+the disc was 15% of its arriving size.
+
+`?flightExposure=` chooses the mode: `fast` (the default: the star field at
+the dark-adapted eye's exposure, limiting magnitude 5.3 mid-flight at
+640×400, until the destination's cap), `over` (`FLIGHT_OVER_STOPS`, 3 stops over that where the frame is
+dark, fading out between 6 and 12 stops under the dark ceiling and as the
+arrival comes in: 6.6, the Milky Way's glow showing), and `eye` (as a go,
+the blend by progress with the meter held, as before).  A go (`g`, a
+click) is unchanged.
+
 ### Pre-exposure
 
 [#157](https://github.com/celestiary/web/issues/157).  **The buffer holds

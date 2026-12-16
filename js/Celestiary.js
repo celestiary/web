@@ -1834,7 +1834,7 @@ export default class Celestiary {
     flight.durationMs = flightDuration(alt0, alt1, angle)
     if (dest.approach) {
       const arrival = camera.platform.localToWorld(end.position.clone())
-      this.ui.approach?.(body, arrival, flight.tween)
+      this.ui.approach?.(body, arrival, flight.tween, {flight: true})
     }
     if (plan === 'dip') {
       this.ui.showCanvas(SCENE_FADE_MS)

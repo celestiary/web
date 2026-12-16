@@ -167,8 +167,10 @@ export const STATIC_BUDGET = {
   // _frameDistanceScale and the guest pages' _sent gone) took it to 2,520
   // (local), so 2,522.  Then the Cesium guest's new address (pmy.party, on
   // the guest origins and hosts and layer mode's origins, a few strings)
-  // took it to the limit, so 2,523.
-  totalMinifiedKB: 2523,
+  // took it to the limit, so 2,523.  2,525, so 2,526, with a flight's
+  // exposure from the homepage (scene/flightExposure.js and its use in
+  // ThreeUI: the stars on the way; the flight is the first load's).
+  totalMinifiedKB: 2526,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
@@ -205,8 +207,9 @@ export const STATIC_BUDGET = {
   // with the ion token, so 783, with the Sun's view and history in its info
   // panel (#384: ControlPanel viewHtml and historySectionHtml).
   // 783 and a fraction with the ion token, so 784, with the sea ice atlas's
-  // first-load part (#396, as above).
-  totalGzipKB: 784,
+  // first-load part (#396, as above).  784 and a fraction, so 785, with a
+  // flight's exposure from the homepage (as above).
+  totalGzipKB: 785,
   // The largest single first-load file, minified.  Main: 695 KB.  759 with
   // three.js 0.187, the file three is in (758 KB of it three's).
   largestChunkMinifiedKB: 765,
@@ -262,7 +265,9 @@ export const RUNTIME_BUDGET = {
   // The Sun's history (#384) is five links in its descriptor, 0.5 KB of
   // bodies.json gzipped, with the panel's code (measured here 1,062.9
   // before and 1,063.6 after, with a favicon request CI doesn't count): 1,057.
-  ready: {requests: 28, kb: 1057},
+  // A flight's exposure from the homepage (scene/flightExposure.js, about
+  // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.
+  ready: {requests: 28, kb: 1058},
   // After #259: 39 requests, 3,918 KB.  Raised from #258's 29 requests:
   // the catalogue's faint tiers are 12 packs where stars.dat was one file,
   // by design (a deep link needs only its field's; DESIGN.md "The star
