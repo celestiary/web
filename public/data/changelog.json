@@ -21,6 +21,32 @@
       "image": null
     },
     {
+      "id": "2026-12-15-no-holes-in-the-clouds-beside-you-when-you-fly",
+      "date": "2026-12-15",
+      "headline": "No holes in the clouds beside you when you fly just above them",
+      "text": "Flying a few hundred metres over the top of a cloud deck, clear patches with straight edges could open in the clouds beside you, and as you came lower the clouds in the distance went missing. They're there now.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 421,
+          "url": "https://github.com/celestiary/web/pull/421"
+        },
+        {
+          "kind": "issue",
+          "number": 169,
+          "url": "https://github.com/celestiary/web/issues/169"
+        }
+      ],
+      "epic": {
+        "number": 111,
+        "title": "Gas giants, rings, auroras, clouds",
+        "url": "https://github.com/celestiary/web/issues/111"
+      },
+      "permalink": "#sun/earth@40.2039,-109.2496,2.235km;t=9845.270062jd;cq=0.2013,0.4373,0.3708,0.7942;fov=45deg;s=alpoGvLF;time:pause",
+      "image": null,
+      "kind": "fix"
+    },
+    {
       "id": "2026-12-14-rounder-billowier-clouds-up-close",
       "date": "2026-12-14",
       "headline": "Rounder, billowier clouds up close",
