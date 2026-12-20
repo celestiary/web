@@ -898,6 +898,30 @@ export default class CesiumLayers {
 
 
   /**
+   * What a travel compiles on the way to a body with a Cesium layer
+   * (design/Transitions.md): the passes that bring its frames into the
+   * scene buffer, each with the scene and camera it draws with.  Their
+   * programs were compiled on the frame the layer first drew, as Earth
+   * reached 6 px.
+   *
+   * @param {string} name
+   * @returns {Array<{node: object, scene: object, camera: ?object}>} None
+   *   for a body without a layer on offer
+   */
+  warmTargets(name) {
+    if (!isCesiumBody(name)) {
+      return []
+    }
+    return [
+      {node: this.decode, scene: this.decodeScene, camera: this.decodeCamera},
+      {node: this.lights, scene: this.lightsScene, camera: this.decodeCamera},
+      {node: this.shell, scene: this.shellScene, camera: null},
+      {node: this.ground, scene: this.groundScene, camera: null},
+    ]
+  }
+
+
+  /**
    * @param {string} name
    * @returns {boolean} Whether the body's Cesium layer is to be drawn: the
    *   layers aren't suspended (the homepage), the body has one on offer

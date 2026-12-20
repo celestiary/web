@@ -16,7 +16,8 @@
  *   overlap the travel).
  * - **prepare**: each frame (tick), the prepare tasks' steps, within the
  *   frame's budget: at most one GPU step a frame (a compile, a map's
- *   upload), and CPU steps until FRAME_BUDGET_MS is spent.
+ *   upload), and CPU steps until FRAME_BUDGET_MS is spent.  After a GPU
+ *   step whose frame came in slow, the GPU steps rest a frame or more.
  * - **arrive**: the travel is over.  What isn't prepared is left to the
  *   frame that draws it, as before, and counted late (the report).
  * - **settle**: the settle tasks' steps, the same way, after arriving: the
@@ -37,6 +38,25 @@ export const GPU_STEPS_PER_FRAME = 1
 
 /** Changes kept for their reports */
 export const HISTORY = 8
+
+
+/**
+ * A frame this much longer than the last is slow: recorded in the report
+ * with the steps that ran before it, and after a GPU step, the GPU rests.
+ */
+export const SLOW_FRAME_MS = 25
+
+
+/** A frame's time, for counting the frames a GPU rest lasts */
+export const FRAME_MS = 16.7
+
+
+/** The most frames a GPU rest lasts */
+export const MAX_REST = 4
+
+
+/** Slow frames kept in a change's report */
+export const MAX_SLOW = 40
 
 
 /**
@@ -68,6 +88,8 @@ export class Transition {
     this.doneMs = null
     /** @type {Array<object>} */
     this.tasks = []
+    /** @type {Array<object>} Slow frames while it ran: {atMs, ms, ran} */
+    this.slow = []
   }
 
 
@@ -76,7 +98,9 @@ export class Transition {
    * @returns {Transition} this
    */
   add(task) {
-    this.tasks.push({phase: 'prepare', priority: 0, gpu: false, ...task, state: 'pending', doneMs: null, steps: 0})
+    this.tasks.push({
+      phase: 'prepare', priority: 0, gpu: false, ...task, state: 'pending', doneMs: null, steps: 0, ms: 0, maxMs: 0,
+    })
     return this
   }
 
@@ -102,9 +126,20 @@ export class Transition {
       tasks: this.tasks.map((t) => ({
         name: t.name, phase: t.phase, state: t.state, steps: t.steps,
         doneMs: t.doneMs === null ? null : t.doneMs - t0,
+        ms: round1(t.ms), maxMs: round1(t.maxMs),
       })),
+      slow: this.slow.map(({atMs, ms, ran}) => ({atMs: round1(atMs - t0), ms: round1(ms), ran})),
     }
   }
+}
+
+
+/**
+ * @param {number} x
+ * @returns {number} To a tenth
+ */
+function round1(x) {
+  return Math.round(x * 10) / 10
 }
 
 
@@ -128,6 +163,11 @@ export default class TransitionScheduler {
     this.history = []
     /** @type {Array<Function>} preparer(transition, plan) */
     this.preparers = []
+    // The last tick's time and the steps it ran, and the ticks the GPU
+    // steps still rest.
+    this._lastTick = null
+    this._lastRan = []
+    this._rest = 0
   }
 
 
@@ -221,25 +261,48 @@ export default class TransitionScheduler {
   }
 
 
-  /** A frame's share of the work: from the animation loop, before the render. */
+  /**
+   * A frame's share of the work: from the animation loop, before the render.
+   * A frame that came in slow after one that ran a GPU step (the upload or
+   * the compile landed in its render) is recorded, and the GPU steps rest
+   * for as many frames as it took, up to MAX_REST: the work spread out
+   * rather than a slow frame after each other.
+   */
   tick() {
     const t = this.current
+    const t0 = this.now()
+    const gap = this._lastTick === null ? 0 : t0 - this._lastTick
+    this._lastTick = t0
+    const ranBefore = this._lastRan
+    this._lastRan = []
     if (!t) {
       return
     }
-    const t0 = this.now()
+    if (gap > SLOW_FRAME_MS && ranBefore.length > 0) {
+      if (t.slow.length < MAX_SLOW) {
+        t.slow.push({atMs: t0, ms: gap, ran: ranBefore})
+      }
+      if (ranBefore.some((r) => r.gpu)) {
+        this._rest = Math.min(MAX_REST, Math.floor(gap / FRAME_MS) - 1)
+      }
+    }
+    const resting = this._rest > 0
+    if (resting) {
+      this._rest--
+    }
     let gpu = 0
     for (const task of t.tasks) {
       if (task.phase !== t.phase || task.state !== 'pending') {
         continue
       }
-      if (task.gpu && gpu >= this.gpuSteps) {
+      if (task.gpu && (resting || gpu >= this.gpuSteps)) {
         continue
       }
       if (!task.gpu && this.now() - t0 >= this.budgetMs) {
         continue
       }
       let result = true
+      const s0 = this.now()
       try {
         result = task.step ? task.step() : true
       } catch (err) {
@@ -248,7 +311,11 @@ export default class TransitionScheduler {
         continue
       }
       if (result !== 'idle') {
+        const ms = this.now() - s0
         task.steps++
+        task.ms += ms
+        task.maxMs = Math.max(task.maxMs, ms)
+        this._lastRan.push({name: task.name, gpu: task.gpu, ms: round1(ms)})
         if (task.gpu) {
           gpu++
         }

@@ -568,6 +568,10 @@ export class Perf {
         // Cesium on a guest page (?cesium=iframe; design/CesiumGuest.md):
         // its round trips, split, and the frames' waits.
         cesiumGuests: ui.layers?.guestStats?.() ?? [],
+        // The last travels' preparation (design/Transitions.md): each task's
+        // steps and time, and the slow frames on the way with what ran
+        // before them.
+        transitions: ui.transitions?.history?.map((t) => t.report()) ?? [],
       },
     })
   }

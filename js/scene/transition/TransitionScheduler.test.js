@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'bun:test'
-import TransitionScheduler, {HISTORY} from './TransitionScheduler.js'
+import TransitionScheduler, {HISTORY, MAX_REST} from './TransitionScheduler.js'
 
 
 /** @returns {object} A scheduler on a clock the test moves */
@@ -158,5 +158,47 @@ describe('TransitionScheduler', () => {
     }
     expect(s.history.length).toBe(HISTORY)
     expect(s.history.at(-1).name).toBe(`travel:${HISTORY + 2}`)
+  })
+
+  it('records a slow frame with what ran before it, and rests the GPU after', () => {
+    const {s, clock} = scheduler()
+    let gpu = 0
+    s.addPreparer((t) => t.add({name: 'upload', gpu: true, step: () => ++gpu >= 10}))
+    const t = s.begin('travel', {})
+    s.tick() // a GPU step
+    expect(gpu).toBe(1)
+    clock.ms += 16
+    s.tick() // on time: another
+    expect(gpu).toBe(2)
+    clock.ms += 60 // that one's frame took 60 ms
+    s.tick()
+    expect(gpu).toBe(2)
+    expect(t.report().slow).toEqual([{atMs: 76, ms: 60, ran: [{name: 'upload', gpu: true, ms: 0}]}])
+    // Rests 60 / 16.7 - 1 = 2 frames: this one and the next.
+    clock.ms += 16
+    s.tick()
+    expect(gpu).toBe(2)
+    clock.ms += 16
+    s.tick()
+    expect(gpu).toBe(3)
+    // A very slow frame rests at most MAX_REST.
+    clock.ms += 1000
+    for (let i = 0; i < MAX_REST; i++) {
+      s.tick()
+      clock.ms += 16
+    }
+    expect(gpu).toBe(3)
+    s.tick()
+    expect(gpu).toBe(4)
+  })
+
+  it('doesn\'t count a slow frame that ran nothing', () => {
+    const {s, clock} = scheduler()
+    s.addPreparer((t) => t.add({name: 'waits', gpu: true, step: () => 'idle'}))
+    const t = s.begin('travel', {})
+    s.tick()
+    clock.ms += 100
+    s.tick()
+    expect(t.report().slow).toEqual([])
   })
 })

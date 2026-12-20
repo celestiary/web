@@ -206,6 +206,11 @@ export function bodyPreparer(ui, objects, placesOn = () => true) {
     const halfFov = ui.camera.fov * Math.PI / 360
     const subjects = arrivalSubjects(all, body, arrivalWorld, halfFov, ui.height, ui.width / ui.height, fromWorld)
     subjects.forEach((node, i) => addBodyTasks(transition, ui, node, i))
+    // Its Cesium layer's passes (CesiumLayers.warmTargets).
+    const layerPasses = ui.layers?.warmTargets?.(body.props.name) ?? []
+    if (layerPasses.length > 0) {
+      addWarmTasks(transition, ui, `cesium:${body.props.name}`, () => layerPasses, {priority: 0.4})
+    }
     // The destination's places, fetched on the way where the arrival asks
     // for them (Places.LOAD_FRAC of the frame's height across) with their
     // names on.
@@ -283,10 +288,13 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
   const uploaded = new WeakSet()
   let compiling = false
   let compiled = false
+  // A root is a node drawn in the scene with its camera, or {node, scene,
+  // camera} for one a pass draws in a scene of its own.
+  const entries = () => roots().map((r) => (r.isObject3D ? {node: r} : r))
   const materials = () => {
     const all = new Set()
-    for (const root of roots()) {
-      materialsUnder(root).forEach((m) => all.add(m))
+    for (const {node} of entries()) {
+      materialsUnder(node).forEach((m) => all.add(m))
     }
     return all
   }
@@ -299,8 +307,8 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
       // The roots with a material not yet compiled, tried fewer than
       // COMPILE_ROUNDS times: a second try for what was built meanwhile (the
       // cloud shell); a material that two can't compile is left to its draw.
-      const todo = roots().filter((r) => (tries.get(r) ?? 0) < COMPILE_ROUNDS &&
-        materialsUnder(r).some((m) => !properties.get(m)?.currentProgram))
+      const todo = entries().filter(({node}) => (tries.get(node) ?? 0) < COMPILE_ROUNDS &&
+        materialsUnder(node).some((m) => !properties.get(m)?.currentProgram))
       if (todo.length === 0) {
         compiled = true
         return true
@@ -311,11 +319,11 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
       // mapping: compiled for the canvas, the scene buffer's draw would
       // build another.
       renderer.setRenderTarget(ui._sceneRT ?? null)
-      const all = todo.map((root) => {
-        tries.set(root, (tries.get(root) ?? 0) + 1)
-        return renderer.compileAsync(root, ui.camera, ui.scene).catch((err) => {
+      const all = todo.map(({node, scene, camera}) => {
+        tries.set(node, (tries.get(node) ?? 0) + 1)
+        return renderer.compileAsync(node, camera ?? ui.camera, scene ?? ui.scene).catch((err) => {
           console.warn(`[transition] compiling ${name} failed`, err)
-          tries.set(root, COMPILE_ROUNDS)
+          tries.set(node, COMPILE_ROUNDS)
         })
       })
       renderer.setRenderTarget(target)

@@ -29,7 +29,12 @@ at a time, a `Transition`:
   under the perf overlay's `transition` row) the prepare tasks step, in
   priority order, within the frame's budget: at most one GPU step
   (`GPU_STEPS_PER_FRAME`: a compile started, one map uploaded) and CPU steps
-  until `FRAME_BUDGET_MS` (4 ms) is spent.  A step returns true when its
+  until `FRAME_BUDGET_MS` (4 ms) is spent.  A GPU step's real cost lands
+  in the render after it (an upload's copy and mipmaps, a compile's link),
+  so the scheduler times each frame from tick to tick: a frame slower than
+  `SLOW_FRAME_MS` (25 ms) after one that ran a GPU step rests the GPU
+  steps for as many frames as it took (at most `MAX_REST`), spreading the
+  work out instead of one slow frame after another.  A step returns true when its
   task is done, false to be called again, or `'idle'` when it's waiting on
   something (a fetch), which doesn't use the frame's GPU step.
 - **arrive** (`arrive()`, from `settleArrival` and the approach's end): what
@@ -43,8 +48,13 @@ at a time, a `Transition`:
   re-aims at its own body (Celestiary's `_restoreView` after a flight, a
   `goTo` to the same body) doesn't restart a change that's settling.
 
-`c.ui.transitions.last.report()` gives each task's state, its steps and when
-it finished, from the change's start; `history` keeps the last eight.
+`c.ui.transitions.last.report()` gives each task's state, its steps, their
+time (`ms`, `maxMs`, the CPU's) and when it finished, from the change's
+start, and `slow`: each slow frame while it ran (`atMs`, its length `ms`)
+with the steps that ran just before it.  `history` keeps the last eight,
+and the perf overlay's snapshot (`?perf=1`, Copy JSON) carries them as
+`scene.transitions`: on a real GPU, the way to see what a flight still
+costs.
 
 ## The preparers
 
@@ -66,6 +76,11 @@ it finished, from the change's start; `history` keeps the last eight.
   tables (transmittance, in-scatter, multiple scattering, its in-scatter),
   one a frame, kept aside until the pass first draws that body and takes
   them, instead of building all four in that frame.
+- **The destination's Cesium layer** (`CesiumLayers.warmTargets`): the
+  passes that bring its frames into the scene buffer (the decode, the night
+  lights, the shell's stencil, the ground's depth), compiled in their own
+  scenes; they were compiled on the frame the layer first drew (five
+  programs as Earth reached 6 px, now two).
 - **Overlays** (`overlayPreparer`): every overlay its setting has on, shown
   yet or not (`Scene.overlayNodesOn`), compiled and uploaded the same way.
   On the homepage the overlays are held hidden until a flight arrives, and
@@ -111,12 +126,16 @@ the JPEGs are decoded off the main thread first (`decoded`: an image's
 
 ## Not yet
 
-- **Cesium's layers.**  A body with a Cesium layer (Earth; the Moon and
-  Mars with ion) wakes it as the camera comes near: its IAU table, its
-  workers, the first tiles, GIBS's night lights, and its composite's five
-  programs, compiled in one frame as Earth reaches 6 px (124 ms on
-  SwiftShader, now the flight's slowest frame near Earth).  A preparer
-  could wake it on the way: the next step.
+- **Cesium's layers' wake.**  A body with a Cesium layer (Earth; the Moon
+  and Mars with ion) wakes it as the camera comes near: its first tiles,
+  GIBS's night lights, and two programs still compiled as Earth reaches
+  6 px (the surface's variant, `uDiscInflate`).  Its passes' programs are
+  compiled on the way now.
+- **SwiftShader hides the GPU's share.**  Its frames time the CPU's issue;
+  the copy and mipmaps of an upload, and the atmosphere's tables (3.4 s for
+  one of them), land in the next frame, which the tick-to-tick `slow` list
+  sees and a timer round `renderLoop` doesn't.  The table above is the
+  latter; the real GPU's numbers are the `slow` list in a snapshot.
 - **The star names' sheet** is 6086 px square for 3,360 names, each in a
   square cell as wide as its name (a point sprite); a packing of its own
   would make it a fraction of that.

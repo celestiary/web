@@ -173,8 +173,9 @@ export const STATIC_BUDGET = {
   // (2,534 with the ion token), so 2,535, with a travel's preparation (scene/transition/: the scheduler,
   // the bodies' and overlays' warm-up, the atmosphere's tables ahead;
   // design/Transitions.md): it has to be in before the homepage's first
-  // flight, whose stutter it is for.
-  totalMinifiedKB: 2535,
+  // flight, whose stutter it is for.  2,535 (and a fraction with the ion
+  // token), so 2,536, with its pacing, slow-frame record and Cesium's passes.
+  totalMinifiedKB: 2536,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
