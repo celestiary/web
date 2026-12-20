@@ -174,8 +174,9 @@ export const STATIC_BUDGET = {
   // the bodies' and overlays' warm-up, the atmosphere's tables ahead;
   // design/Transitions.md): it has to be in before the homepage's first
   // flight, whose stutter it is for.  2,535 (and a fraction with the ion
-  // token), so 2,536, with its pacing, slow-frame record and Cesium's passes.
-  totalMinifiedKB: 2536,
+  // token), so 2,536, with its pacing, slow-frame record and Cesium's passes;
+  // 2,536 and a fraction, so 2,537, with its uploads from bitmaps.
+  totalMinifiedKB: 2537,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
@@ -214,8 +215,9 @@ export const STATIC_BUDGET = {
   // 783 and a fraction with the ion token, so 784, with the sea ice atlas's
   // first-load part (#396, as above).  784 and a fraction, so 785, with a
   // flight's exposure from the homepage (as above).  787, so 788, with a
-  // travel's preparation (as above).
-  totalGzipKB: 788,
+  // travel's preparation (as above), 788 and a fraction with its pacing and
+  // bitmaps: 789.
+  totalGzipKB: 789,
   // The largest single first-load file, minified.  Main: 695 KB.  759 with
   // three.js 0.187, the file three is in (758 KB of it three's).
   largestChunkMinifiedKB: 765,

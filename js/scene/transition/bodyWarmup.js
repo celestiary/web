@@ -141,30 +141,78 @@ export function needsUpload(texture, properties) {
 }
 
 
-// Images decoded ahead (decoded): true once done, false while decoding.
-const decodes = new WeakMap()
+// Each map's bitmap, made off the main thread (bitmapReady): {image, bitmap,
+// done}, by texture.
+const bitmaps = new WeakMap()
 
 
 /**
- * Whether an image is decoded, so its upload won't decode it on the main
- * thread first (most of a JPEG map's upload: Mars's 8192×4096 terrain).
- * An image element is decoded off the thread by its `decode()`, asked for
- * here the first time; anything else is taken as decoded.
+ * Whether a map is ready for a quick upload (uploadMap).  An image
+ * element's upload converted it on the main thread (flipped, unpremultiplied
+ * and decoded, in the upload's call): on an M2, 80 to 127 ms for each of
+ * Earth's 4096 × 2048 maps, 71 for the Moon's.  So an ImageBitmap of it is
+ * made first, flipped as the texture wants, off the thread
+ * (`createImageBitmap`), and the upload takes that.  Anything else, or
+ * where there's no createImageBitmap, is ready as it is.
  *
- * @param {object} image
- * @returns {boolean}
+ * @param {object} texture
+ * @returns {boolean} False while its bitmap is being made
  */
-export function decoded(image) {
-  if (typeof HTMLImageElement === 'undefined' || !(image instanceof HTMLImageElement) || !image.decode) {
+export function bitmapReady(texture) {
+  const image = texture.image
+  if (typeof createImageBitmap !== 'function' || typeof HTMLImageElement === 'undefined' ||
+    !(image instanceof HTMLImageElement)) {
     return true
   }
-  const state = decodes.get(image)
-  if (state === undefined) {
-    decodes.set(image, false)
-    image.decode().then(() => decodes.set(image, true), () => decodes.set(image, true))
+  let entry = bitmaps.get(texture)
+  if (entry?.image !== image) {
+    entry = {image, bitmap: null, done: false}
+    bitmaps.set(texture, entry)
+    // three uploads its sRGB and linear maps with no colour conversion
+    // (their primaries are the working space's), so none here either.
+    createImageBitmap(image, {
+      imageOrientation: texture.flipY ? 'flipY' : 'from-image',
+      premultiplyAlpha: texture.premultiplyAlpha ? 'premultiply' : 'none',
+      colorSpaceConversion: 'none',
+    }).then((bitmap) => {
+      entry.bitmap = bitmap
+      entry.done = true
+    }, () => {
+      entry.done = true
+    })
     return false
   }
-  return state
+  return entry.done
+}
+
+
+/**
+ * Upload a map, from its bitmap where bitmapReady made one: the texture
+ * takes the bitmap (unflipped: it's flipped already) for the upload, then
+ * its own image again, so whatever later updates it does as before.  The
+ * GPU holds the same pixels either way; the bitmap is freed.
+ *
+ * @param {object} renderer
+ * @param {object} texture
+ */
+export function uploadMap(renderer, texture) {
+  const entry = bitmaps.get(texture)
+  const bitmap = entry?.image === texture.image ? entry.bitmap : null
+  bitmaps.delete(texture)
+  if (!bitmap) {
+    renderer.initTexture(texture)
+    return
+  }
+  const {image, flipY} = texture
+  texture.image = bitmap
+  texture.flipY = false
+  try {
+    renderer.initTexture(texture)
+  } finally {
+    texture.image = image
+    texture.flipY = flipY
+    bitmap.close?.()
+  }
 }
 
 
@@ -269,7 +317,7 @@ export function overlayPreparer(ui, roots) {
  * Compile and upload ahead, a GPU step a tick: the programs of every
  * material under the roots compiled for the scene buffer, all in a step
  * (COMPILE_ROUNDS tries each root), then their maps uploaded, one a step,
- * each decoded first (decoded).
+ * each from a bitmap made off the main thread (bitmapReady).
  *
  * @param {object} transition
  * @param {object} ui ThreeUi: renderer, scene, camera, _sceneRT
@@ -348,12 +396,12 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
           if (uploaded.has(texture) || !needsUpload(texture, properties)) {
             continue
           }
-          if (!decoded(texture.image)) {
+          if (!bitmapReady(texture)) {
             waiting = true
             continue
           }
           uploaded.add(texture)
-          renderer.initTexture(texture)
+          uploadMap(renderer, texture)
           return false
         }
       }

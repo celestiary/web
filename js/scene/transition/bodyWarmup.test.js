@@ -2,7 +2,7 @@ import {describe, expect, it} from 'bun:test'
 import {Mesh, MeshBasicMaterial, Object3D, ShaderMaterial, Texture, Vector3} from 'three'
 import TransitionScheduler from './TransitionScheduler.js'
 import {
-  COMPILE_ROUNDS, addWarmTasks, arrivalSubjects, materialTextures, needsUpload,
+  COMPILE_ROUNDS, addWarmTasks, arrivalSubjects, bitmapReady, materialTextures, needsUpload, uploadMap,
 } from './bodyWarmup.js'
 
 
@@ -197,5 +197,46 @@ describe('addWarmTasks', () => {
     }
     expect(uploads).toBe(1)
     expect(t.phaseDone('prepare')).toBe(true)
+  })
+})
+
+
+describe('bitmapReady and uploadMap', () => {
+  it('uploads an image element from a flipped bitmap made off the thread, then puts the element back', async () => {
+    const saved = {HTMLImageElement: globalThis.HTMLImageElement, createImageBitmap: globalThis.createImageBitmap}
+    class FakeImage {
+      width = 4
+      height = 2
+    }
+    const made = []
+    globalThis.HTMLImageElement = FakeImage
+    globalThis.createImageBitmap = (image, opts) => {
+      const bitmap = {width: image.width, height: image.height, opts, closed: false, close() {
+        this.closed = true
+      }}
+      made.push(bitmap)
+      return Promise.resolve(bitmap)
+    }
+    try {
+      const image = new FakeImage()
+      const texture = new Texture(image)
+      texture.needsUpdate = true
+      expect(bitmapReady(texture)).toBe(false)
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(bitmapReady(texture)).toBe(true)
+      expect(made[0].opts.imageOrientation).toBe('flipY')
+      const seen = []
+      uploadMap({initTexture: (t) => seen.push([t.image, t.flipY])}, texture)
+      expect(seen).toEqual([[made[0], false]])
+      expect(texture.image).toBe(image)
+      expect(texture.flipY).toBe(true)
+      expect(made[0].closed).toBe(true)
+      // Anything but an image element uploads as it is.
+      const data = new Texture({width: 2, height: 2})
+      expect(bitmapReady(data)).toBe(true)
+    } finally {
+      Object.assign(globalThis, saved)
+    }
   })
 })

@@ -120,9 +120,21 @@ The work isn't gone: it's moved to the start of the travel, where the
 destination is a point and the frame is the starry sky, a map a frame.  A
 single big map is still one upload: Mars's 8192×4096 terrain (about
 400 ms on SwiftShader) and the star names' sheet (330–370 ms) are each one
-slow frame early in the flight.  On a real GPU both are far quicker, and
-the JPEGs are decoded off the main thread first (`decoded`: an image's
-`decode()`), which was most of their upload there.
+slow frame early in the flight on SwiftShader.
+
+### On an M2
+
+The perf snapshot's `scene.transitions` from a homepage flight to Earth
+(1470×838 at 2×, ANGLE Metal), after the pacing and Cesium's passes: the
+flight was 4.6 s and every task done by 2.6 s; the slow frames left were
+the maps' uploads, timed in the step itself, on the main thread: Earth's
+4096 × 2048 maps 127, 81 and 123 ms, the night lights 12, the Moon's 71
+(the frames 157, 110, 159 and 103 ms), and frames of 28 to 43 ms after
+the other steps, compiles and the atmosphere's tables (5 to 10 ms each
+in the step).  An image element's upload converts it in the call (flips,
+unpremultiplies, decodes what isn't), so the upload now takes an
+ImageBitmap of it made off the thread with the flip done
+(`bitmapReady`, `uploadMap`), and puts the element back after.
 
 ## Not yet
 
