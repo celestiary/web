@@ -275,8 +275,9 @@ export const RUNTIME_BUDGET = {
   // before and 1,063.6 after, with a favicon request CI doesn't count): 1,057.
   // A flight's exposure from the homepage (scene/flightExposure.js, about
   // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.  A
-  // travel's preparation (scene/transition/, about 2 KB gzipped): 1,061.
-  ready: {requests: 28, kb: 1061},
+  // travel's preparation (scene/transition/, about 2 KB gzipped): 1,061;
+  // 1,060.9 here (less the favicon) with its pacing and bitmaps: 1,062.
+  ready: {requests: 28, kb: 1062},
   // After #259: 39 requests, 3,918 KB.  Raised from #258's 29 requests:
   // the catalogue's faint tiers are 12 packs where stars.dat was one file,
   // by design (a deep link needs only its field's; DESIGN.md "The star
