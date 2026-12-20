@@ -1,6 +1,27 @@
 {
   "entries": [
     {
+      "id": "2026-12-20-smooth-flights-to-earth-the-moon-and-mars",
+      "date": "2026-12-20",
+      "headline": "Smooth flights to Earth, the Moon and Mars",
+      "text": "Flying to a planet or moon no longer stutters as it comes into view or as you arrive. Its surface, its air and the labels you'll see there are now readied a little at a time on the way, while it's still a point of light, instead of all at once on the frame it first shows.",
+      "links": [
+        {
+          "kind": "pr",
+          "number": 423,
+          "url": "https://github.com/celestiary/web/pull/423"
+        }
+      ],
+      "epic": {
+        "number": 118,
+        "title": "Navigation, time and sharing",
+        "url": "https://github.com/celestiary/web/issues/118"
+      },
+      "permalink": null,
+      "image": null,
+      "kind": "fix"
+    },
+    {
       "id": "2026-12-16-stars-on-the-way-from-the-homepage",
       "date": "2026-12-16",
       "headline": "Stars on the way from the homepage",
