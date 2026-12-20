@@ -2,7 +2,7 @@ import {describe, expect, it} from 'bun:test'
 import {Mesh, MeshBasicMaterial, Object3D, ShaderMaterial, Texture, Vector3} from 'three'
 import TransitionScheduler from './TransitionScheduler.js'
 import {
-  COMPILE_ROUNDS, addWarmTasks, arrivalSubjects, bitmapReady, materialTextures, needsUpload, uploadMap,
+  COMPILE_ROUNDS, STRIP_PIXELS, addWarmTasks, arrivalSubjects, bitmapReady, materialTextures, needsUpload, uploadMap,
 } from './bodyWarmup.js'
 
 
@@ -235,6 +235,121 @@ describe('bitmapReady and uploadMap', () => {
       // Anything but an image element uploads as it is.
       const data = new Texture({width: 2, height: 2})
       expect(bitmapReady(data)).toBe(true)
+    } finally {
+      Object.assign(globalThis, saved)
+    }
+  })
+  it('uploads a big map in strips to a staging texture, then copies it in at once', async () => {
+    const saved = {HTMLImageElement: globalThis.HTMLImageElement, createImageBitmap: globalThis.createImageBitmap}
+    const width = 1024
+    const height = Math.ceil(STRIP_PIXELS / width) * 3
+    class FakeImage {
+      width = width
+      height = height
+    }
+    const made = []
+    globalThis.HTMLImageElement = FakeImage
+    globalThis.createImageBitmap = (image, ...args) => {
+      const [x, y, w, h] = args.length >= 4 ? args : [0, 0, image.width, image.height]
+      const bitmap = {width: w, height: h, x, y, closed: false, close() {
+        this.closed = true
+      }}
+      made.push(bitmap)
+      return Promise.resolve(bitmap)
+    }
+    try {
+      const texture = new Texture(new FakeImage())
+      texture.needsUpdate = true
+      expect(bitmapReady(texture)).toBe(false)
+      for (let i = 0; i < 6; i++) {
+        await Promise.resolve()
+      }
+      expect(bitmapReady(texture)).toBe(true)
+      // The whole bitmap, freed once its three strips are made.
+      expect(made[0].closed).toBe(true)
+      expect(made.slice(1).map((b) => [b.y, b.height])).toEqual(
+          [[0, height / 3], [height / 3, height / 3], [2 * height / 3, height / 3]])
+      const props = new Map()
+      const get = (t) => props.get(t) ?? props.set(t, {}).get(t)
+      const calls = []
+      const gl = {TEXTURE_2D: 1, RGBA: 2, UNSIGNED_BYTE: 3, NONE: 0,
+        texSubImage2D: (...a) => calls.push(['sub', a[3], a[5]])}
+      const renderer = {
+        getContext: () => gl,
+        properties: {get},
+        state: {bindTexture() {}, unbindTexture() {}, pixelStorei() {}},
+        initTexture: (t) => {
+          calls.push(['init', t === texture ? 'own' : 'staging', t.source.dataReady, t.mipmapsAutoUpdate])
+          get(t).__version = t.version
+          get(t).__webglTexture = {}
+        },
+        copyTextureToTexture: (src, dst) => calls.push(['copy', dst === texture]),
+      }
+      // A strip a call (each over the budget would be the same), the copy last.
+      let calls0
+      let n = 0
+      do {
+        calls0 = calls.length
+        n++
+      } while (!uploadMap(renderer, texture) && n < 10)
+      expect(calls.filter((c) => c[0] === 'sub').map((c) => [c[1], c[2]])).toEqual(
+          [[0, height / 3], [height / 3, height / 3], [2 * height / 3, height / 3]])
+      expect(calls[0]).toEqual(['init', 'staging', false, true])
+      expect(calls.slice(calls0)).toEqual([['init', 'own', false, false], ['copy', true]])
+      expect(texture.source.dataReady).toBe(true)
+      expect(texture.mipmapsAutoUpdate).toBe(true)
+      expect(made.slice(1).every((b) => b.closed)).toBe(true)
+    } finally {
+      Object.assign(globalThis, saved)
+    }
+  })
+  it('uploads a big canvas in strips, each snapshotted as it is wanted, flipped into place', async () => {
+    const saved = {HTMLCanvasElement: globalThis.HTMLCanvasElement, createImageBitmap: globalThis.createImageBitmap}
+    const width = 1024
+    const rows = STRIP_PIXELS / width
+    const height = rows * 2
+    class FakeCanvas {
+      width = width
+      height = height
+    }
+    const made = []
+    globalThis.HTMLCanvasElement = FakeCanvas
+    globalThis.createImageBitmap = (image, x, y, w, h, opts) => {
+      const bitmap = {width: w, height: h, y, opts, close() {}}
+      made.push(bitmap)
+      return Promise.resolve(bitmap)
+    }
+    try {
+      const texture = new Texture(new FakeCanvas())
+      texture.needsUpdate = true
+      expect(bitmapReady(texture)).toBe(true)
+      expect(made.length).toBe(0)
+      const props = new Map()
+      const get = (t) => props.get(t) ?? props.set(t, {}).get(t)
+      const subs = []
+      const renderer = {
+        getContext: () => ({TEXTURE_2D: 1, RGBA: 2, UNSIGNED_BYTE: 3, NONE: 0, texSubImage2D: (...a) => subs.push([a[3], a[8].y])}),
+        properties: {get},
+        state: {bindTexture() {}, unbindTexture() {}, pixelStorei() {}},
+        initTexture: (t) => {
+          get(t).__version = t.version
+        },
+        copyTextureToTexture() {},
+      }
+      // Takes the first two strips' snapshots, made flipped, then waits.
+      expect(uploadMap(renderer, texture)).toBe(false)
+      expect(uploadMap(renderer, texture)).toBe('wait')
+      expect(made.map((b) => [b.y, b.opts.imageOrientation])).toEqual([[0, 'flipY'], [rows, 'flipY']])
+      await Promise.resolve()
+      await Promise.resolve()
+      let up
+      do {
+        up = uploadMap(renderer, texture)
+        await Promise.resolve()
+      } while (up !== true)
+      // The canvas's top rows go to the GL's top: flipped, the last rows.
+      expect(subs).toEqual([[rows, 0], [0, rows]])
+      expect(get(texture).__version).toBe(texture.version)
     } finally {
       Object.assign(globalThis, saved)
     }

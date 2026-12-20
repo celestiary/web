@@ -6,6 +6,7 @@ import {
   DEFAULT_SCALE, DETAIL_SCALE_M, MOVING_FRAMES, SHAPE_SCALE_M, STILL_EYE_M, STILL_FRAMES, STILL_ROTATION, STILL_SUN_RAD,
   cloudOptions, historyFrames, inputsUnchanged, noiseOrigin, volumeShare,
 } from './CloudVolume.js'
+import CloudVolume from './CloudVolume.js'
 
 
 describe('volumeShare and shellOpacity', () => {
@@ -139,5 +140,58 @@ describe('noiseOrigin', () => {
     }
     // The detail's octaves (3 and 9 times its frequency) tile with it.
     expect(Number.isInteger(SHAPE_SCALE_M / DETAIL_SCALE_M)).toBe(true)
+  })
+})
+
+
+describe('the noise from a worker', () => {
+  /** @returns {object} A worker that answers each request with bytes, or an error */
+  function fakeWorker(fail = false) {
+    const listeners = {message: new Set(), error: new Set()}
+    return {
+      posted: [],
+      addEventListener: (type, fn) => listeners[type].add(fn),
+      removeEventListener: (type, fn) => listeners[type].delete(fn),
+      postMessage(msg) {
+        this.posted.push(msg)
+        queueMicrotask(() => {
+          const data = fail ? {id: msg.id, error: 'no'} : {
+            id: msg.id,
+            shape: new Uint8Array((msg.shapeSize ** 3) * 4),
+            detail: new Uint8Array((msg.detailSize ** 3) * 4),
+            blue: new Uint8Array(msg.blueSize ** 2),
+          }
+          listeners.message.forEach((fn) => fn({data}))
+        })
+      },
+    }
+  }
+
+  it('takes the worker\'s textures at the next update, and builds nothing here', async () => {
+    const worker = fakeWorker()
+    const volume = new CloudVolume(6.371e6, {texture: null}, {generate: true, noiseWorker: () => worker})
+    expect(worker.posted.length).toBe(1)
+    expect(volume.status.worker).toBe(true)
+    volume.update()
+    expect(volume.ready).toBe(false)
+    await Promise.resolve()
+    await Promise.resolve()
+    volume.update()
+    expect(volume.ready).toBe(true)
+    const u = volume.material.uniforms
+    expect(u.tShape.value.image.width).toBe(worker.posted[0].shapeSize)
+    expect(u.tDetail.value.image.width).toBe(worker.posted[0].detailSize)
+    expect(u.tBlueNoise.value.image.width).toBe(worker.posted[0].blueSize)
+    expect(volume.status.ms).toBe(0)
+  })
+
+  it('builds it here, a slice a step, when the worker fails', async () => {
+    const volume = new CloudVolume(6.371e6, {texture: null}, {generate: true, noiseWorker: () => fakeWorker(true)})
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(volume.status.worker).toBe(false)
+    volume.update(0)
+    expect(volume.status.shapeSlices).toBe(1)
+    expect(volume.ready).toBe(false)
   })
 })

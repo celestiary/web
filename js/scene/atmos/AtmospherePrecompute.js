@@ -105,6 +105,36 @@ export function precomputeTransmittance(renderer, atmos, rGround) {
 }
 
 
+/**
+ * Stand-ins for the tables' programs (design/Transitions.md, "Atmosphere"):
+ * a material for each shader the precomputes draw with, the same shaders and
+ * defines, so three's program cache holds what each will draw with.  A
+ * travel compiles them off the main thread (compileAsync) and keeps them
+ * until its tables are built: a precompute's own material, made and
+ * disposed in its call, then finds its program compiled, rather than
+ * compiling it in the frame that draws it (a link the GPU process waits on,
+ * on Apple's Metal).
+ *
+ * @param {object} atmos
+ * @returns {Array<ShaderMaterial>}
+ */
+export function precomputeStandIns(atmos) {
+  const programs = [
+    [TRANSMIT_VERT, TRANSMIT_FRAG],
+    [INSCATTER_VERT, INSCATTER_FRAG, {MIE_COLOUR: 0}],
+    [INSCATTER_VERT, MULTISCATTER_FRAG],
+    [INSCATTER_VERT, GROUND_LIGHT_FRAG],
+    [INSCATTER_VERT, INSCATTER_MS_FRAG],
+  ]
+  if (mieParams(atmos).chroma) {
+    programs.push([INSCATTER_VERT, INSCATTER_FRAG, {MIE_COLOUR: 1}])
+  }
+  return programs.map(([vertexShader, fragmentShader, defines]) => new ShaderMaterial({
+    vertexShader, fragmentShader, ...(defines ? {defines} : {}), depthTest: false, depthWrite: false,
+  }))
+}
+
+
 const TRANSMIT_VERT = `
 varying vec2 vUv;
 void main() {

@@ -7,11 +7,13 @@ import {
   LinearSRGBColorSpace,
   SRGBColorSpace,
   Matrix3,
+  Mesh,
   NeutralToneMapping,
   Object3D,
   OrthographicCamera,
   Quaternion,
   PerspectiveCamera,
+  PlaneGeometry,
   Scene,
   UnsignedByteType,
   UnsignedInt248Type,
@@ -25,7 +27,7 @@ import {atmosphereBody, atmosphereResolvable} from './scene/atmos/atmosphereBody
 import {setDrawingBuffer} from './scene/farPoint.js'
 import {
   groundAlbedo, mieParams, ozoneParams, precomputeInScatter, precomputeInScatterMs, precomputeMultiScatter,
-  precomputeTransmittance,
+  precomputeStandIns, precomputeTransmittance,
 } from './scene/atmos/AtmospherePrecompute'
 import {groundAlbedoStale} from './scene/atmos/groundLight.js'
 import CesiumLayers from './scene/cesium/CesiumLayers'
@@ -2382,9 +2384,12 @@ export default class ThreeUi {
 
   /**
    * A travel's task (design/Transitions.md): the destination's atmosphere
-   * tables built on the way, one a frame, for the frame the pass first
-   * draws it to take (it built all four at once: 100 to 270 ms on
-   * SwiftShader as Mars or Earth reached 1.4 px).
+   * prepared on the way, for the frame the pass first draws it to take.
+   * First the programs, compiled off the main thread: the tables' (their
+   * stand-ins, precomputeStandIns, kept until the tables are built) and the
+   * pass's for this body (_compileAtmPass).  Then the four tables, one a
+   * frame (it built all four at once: 100 to 270 ms on SwiftShader as Mars
+   * or Earth reached 1.4 px, each compiling its program in its draw).
    *
    * @param {object} planet A body with an atmosphere
    * @returns {?object} The task, or null when its tables are in use
@@ -2393,19 +2398,117 @@ export default class ThreeUi {
     if (!planet?.props?.atmosphere || this._lastAtmPlanet === planet || !this._atmMesh) {
       return null
     }
+    const atmos = planet.props.atmosphere
+    let compiled = null
     return {
       name: `atmosphere:${planet.props.name}`, gpu: true, priority: 0.25,
       step: () => {
         if (this._lastAtmPlanet === planet) {
+          this._disposeAtmStandIns()
           return true
+        }
+        if (compiled === null) {
+          compiled = false
+          Promise.all([this._compileAtmStandIns(atmos), this._compileAtmPass(planet)])
+              .catch((err) => console.warn('[transition] compiling the atmosphere failed', err))
+              .finally(() => {
+                compiled = true
+              })
+          return false
+        }
+        if (!compiled) {
+          return 'idle'
         }
         if (this._atmAhead?.planet !== planet) {
           disposeTables(this._atmAhead)
           this._atmAhead = {planet}
         }
-        return !this._stepAtmTables(this._atmAhead)
+        const more = this._stepAtmTables(this._atmAhead)
+        if (!more) {
+          this._disposeAtmStandIns()
+        }
+        return !more
       },
     }
+  }
+
+
+  /**
+   * @param {object} atmos
+   * @returns {Promise} The tables' programs compiled (precomputeStandIns)
+   */
+  _compileAtmStandIns(atmos) {
+    this._disposeAtmStandIns()
+    const scene = new Scene()
+    const geometry = new PlaneGeometry(2, 2)
+    const materials = precomputeStandIns(atmos)
+    for (const material of materials) {
+      const mesh = new Mesh(geometry, material)
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+    this._atmStandIns = {materials, geometry}
+    // As the tables draw: into a float target, not the canvas.
+    const target = new WebGLRenderTarget(1, 1, {type: FloatType})
+    const r0 = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(target)
+    const done = this.renderer.compileAsync(scene, this._atmCamera)
+    this.renderer.setRenderTarget(r0)
+    return done.finally(() => target.dispose())
+  }
+
+
+  /** Free the tables' stand-ins: their programs, unless a material uses them. */
+  _disposeAtmStandIns() {
+    if (this._atmStandIns) {
+      this._atmStandIns.materials.forEach((m) => m.dispose())
+      this._atmStandIns.geometry.dispose()
+      this._atmStandIns = null
+    }
+  }
+
+
+  /**
+   * Compile the atmosphere pass's programs for a body (its MIE_PEAK, CLOUDS
+   * where it has clouds, NIGHT_SKY either way), for the canvas and the
+   * meter's target: the pass's material keeps each program it has built,
+   * so a switch of its defines on the way in finds it.  Each was compiled
+   * in the frame that first drew it, as the body came near.
+   *
+   * @param {object} planet
+   * @returns {Promise}
+   */
+  _compileAtmPass(planet) {
+    const mat = this._atmMesh.material
+    if (!mat.defines) {
+      return Promise.resolve()
+    }
+    const mie = mieParams(planet.props.atmosphere)
+    const peak = Math.max(mie.peakWeight.x, mie.peakWeight.y, mie.peakWeight.z) > 0 ? 1 : 0
+    const saved = {...mat.defines}
+    const r0 = this.renderer.getRenderTarget()
+    const meterTarget = this._meterRT ?? new WebGLRenderTarget(1, 1, {type: this.hdr ? FloatType : UnsignedByteType})
+    const all = []
+    try {
+      for (const clouds of planet.props.clouds ? [0, 1] : [0]) {
+        for (const night of [0, 1]) {
+          Object.assign(mat.defines, {MIE_PEAK: peak, CLOUDS: clouds, NIGHT_SKY: night})
+          for (const target of [null, meterTarget]) {
+            this.renderer.setRenderTarget(target)
+            all.push(this.renderer.compileAsync(this._atmScene, this._atmCamera))
+          }
+        }
+      }
+    } finally {
+      Object.assign(mat.defines, saved)
+      mat.needsUpdate = true
+      this.renderer.setRenderTarget(r0)
+    }
+    return Promise.all(all).finally(() => {
+      if (meterTarget !== this._meterRT) {
+        meterTarget.dispose()
+      }
+    })
   }
 
 

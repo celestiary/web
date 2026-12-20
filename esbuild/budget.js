@@ -175,8 +175,11 @@ export const STATIC_BUDGET = {
   // design/Transitions.md): it has to be in before the homepage's first
   // flight, whose stutter it is for.  2,535 (and a fraction with the ion
   // token), so 2,536, with its pacing, slow-frame record and Cesium's passes;
-  // 2,536 and a fraction, so 2,537, with its uploads from bitmaps.
-  totalMinifiedKB: 2537,
+  // 2,536 and a fraction, so 2,537, with its uploads from bitmaps; 2,544
+  // with its maps in strips, the atmosphere compiled ahead, the clouds'
+  // noise from a worker and the shared spheres (design/Transitions.md), and
+  // a KB for the token's build: 2,545.
+  totalMinifiedKB: 2545,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
@@ -216,8 +219,10 @@ export const STATIC_BUDGET = {
   // first-load part (#396, as above).  784 and a fraction, so 785, with a
   // flight's exposure from the homepage (as above).  787, so 788, with a
   // travel's preparation (as above), 788 and a fraction with its pacing and
-  // bitmaps: 789.
-  totalGzipKB: 789,
+  // bitmaps: 789.  791 with the strips, the compiles ahead, the noise's
+  // worker and the spheres (as above), and a fraction for the token's
+  // build: 792.
+  totalGzipKB: 792,
   // The largest single first-load file, minified.  Main: 695 KB.  759 with
   // three.js 0.187, the file three is in (758 KB of it three's).
   largestChunkMinifiedKB: 765,
@@ -277,7 +282,9 @@ export const RUNTIME_BUDGET = {
   // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.  A
   // travel's preparation (scene/transition/, about 2 KB gzipped): 1,061;
   // 1,060.9 here (less the favicon) with its pacing and bitmaps: 1,062.
-  ready: {requests: 28, kb: 1062},
+  // 1,064.1 here with its strips, compiles ahead, the noise's worker and the
+  // shared spheres: 1,065.
+  ready: {requests: 28, kb: 1065},
   // After #259: 39 requests, 3,918 KB.  Raised from #258's 29 requests:
   // the catalogue's faint tiers are 12 packs where stars.dat was one file,
   // by design (a deep link needs only its field's; DESIGN.md "The star

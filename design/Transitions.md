@@ -32,9 +32,13 @@ at a time, a `Transition`:
   until `FRAME_BUDGET_MS` (4 ms) is spent.  A GPU step's real cost lands
   in the render after it (an upload's copy and mipmaps, a compile's link),
   so the scheduler times each frame from tick to tick: a frame slower than
-  `SLOW_FRAME_MS` (25 ms) after one that ran a GPU step rests the GPU
-  steps for as many frames as it took (at most `MAX_REST`), spreading the
-  work out instead of one slow frame after another.  A step returns true when its
+  `SLOW_FRAME_MS` (25 ms) and `SLOW_FACTOR` (1.5) of the machine's usual
+  frame (`frameMs`, a running mean of the frames after no GPU step) after
+  one that ran a GPU step rests the GPU steps for as many usual frames as
+  it took (at most `MAX_REST`), spreading the work out instead of one slow
+  frame after another.  Judged against 16.7 ms, every one of SwiftShader's
+  250 ms frames was slow, the GPU rested after each step, and Earth's maps
+  weren't up when it was first drawn.  A step returns true when its
   task is done, false to be called again, or `'idle'` when it's waiting on
   something (a fetch), which doesn't use the frame's GPU step.
 - **arrive** (`arrive()`, from `settleArrival` and the approach's end): what
@@ -68,14 +72,22 @@ costs.
   `near:` (Planet `preloadNear`: its near surface built and its maps
   fetched), `compile:` (its programs compiled for the scene buffer, two
   rounds, the second for what was built meanwhile such as the cloud shell)
-  and `upload:` (its maps uploaded one a frame, done once
+  and `upload:` (its maps uploaded a step a frame, below, done once
   `surfaceReady`; a map once: one the page redraws, the clouds' tiles as
   they land, is the page's to upload again).  The destination's places are fetched at begin when the
   arrival asks for them (`Places.LOAD_FRAC`).
-- **The atmosphere** (`ThreeUi.atmosphereTables`): the destination's four
-  tables (transmittance, in-scatter, multiple scattering, its in-scatter),
-  one a frame, kept aside until the pass first draws that body and takes
-  them, instead of building all four in that frame.
+- **The atmosphere** (`ThreeUi.atmosphereTables`): first its programs,
+  compiled off the main thread: the tables' six (stand-ins with the same
+  shaders and defines, `precomputeStandIns`, kept until the tables are
+  built, so each table's own material finds its program in three's cache)
+  and the pass's for the body (`_compileAtmPass`: its `MIE_PEAK`, `CLOUDS`
+  where it has clouds, `NIGHT_SKY` either way, for the canvas and the
+  meter; the pass's material keeps each program it has built).  Each was
+  compiled in the frame that first drew it: on Metal a link the GPU
+  process waits for.  Then the destination's four tables (transmittance,
+  in-scatter, multiple scattering, its in-scatter), one a frame, kept
+  aside until the pass first draws that body and takes them, instead of
+  building all four in that frame.
 - **The destination's Cesium layer** (`CesiumLayers.warmTargets`): the
   passes that bring its frames into the scene buffer (the decode, the night
   lights, the shell's stencil, the ground's depth), compiled in their own
@@ -86,6 +98,53 @@ costs.
   On the homepage the overlays are held hidden until a flight arrives, and
   the star names' sheet (3,360 names, 6086 px square) uploaded in their
   first frame.  After the first travel these tasks find nothing to do.
+
+### A map's upload
+
+A map goes up from an ImageBitmap (`bitmapReady`, `uploadMap`):
+
+- **Decoded off the main thread, from its bytes.**  The element's own
+  upload converts it in the call (flips, unpremultiplies, decodes what
+  isn't), and `createImageBitmap` of the element does the same,
+  synchronously, on the main thread (47 to 73 ms for a 4096 × 2048 map on
+  SwiftShader's machine; on the M2 the 64 to 93 ms upload steps).  So the
+  image's URL is fetched again (the HTTP cache answers, no bytes over the
+  wire) and `createImageBitmap(blob)` decodes it on the browser's own
+  thread, flipped as the texture wants (`decodeOffThread`; the element's
+  bitmap where the bytes can't be had).
+- **Big maps in strips** (over `STRIP_PIXELS`, half a megapixel, plain
+  8-bit RGBA): one `texSubImage2D` of a 4096 × 2048 map still took 60 ms
+  on SwiftShader and up to 93 on the M2, so it goes up in strips of 128
+  rows, as many a step as `STRIP_BUDGET_MS` (3 ms) allows after the first,
+  into a staging texture three doesn't draw; then a step allocates the
+  map's own storage and copies the staging in on the GPU
+  (`copyTextureToTexture`, which makes the mipmaps).  No frame draws a map
+  half there: if the page draws it meanwhile, three uploads it then, and
+  the staging is dropped.  The GPU holds the same pixels as three's own
+  upload, every texel at every level (checked by reading both back, sRGB
+  and linear).
+- **Canvases** (the star names' sheet, 6086 px square) go up in strips
+  too, each snapshotted from the canvas (`createImageBitmap(canvas, rect)`)
+  a step before it's uploaded; a canvas redrawn meanwhile is left to three
+  to upload as it is then.  Bit for bit the same as three's upload, with
+  premultiplied alpha and without.
+
+### Off the travel's frames
+
+Work that isn't a preparer's, but ran in the frames of a first flight:
+
+- **The clouds' noise** (`CloudVolume`, built with Earth's near surface):
+  its three textures were built on the main thread a slice at a time,
+  6 ms of every frame for about a second of CPU, through the flight; now
+  in a worker (`noiseWorker.js`, `docs/clouds/noise-worker.js`;
+  `?cloudWorker=0` builds them here, as before).  The scene's animation
+  during Earth's flight went from 22-31 ms a frame to about 8 on
+  SwiftShader's machine; on the M2 its `update` row was 18 ms a frame.
+- **The near surfaces' spheres** (`sphereGeometry`): three's
+  `SphereGeometry` built each 512 × 256 surface from scratch, 35 to 40 ms,
+  Earth's and the Moon's in the flight's second frame.  A unit sphere is
+  built once in typed arrays (the same vertices, uvs and index) and each
+  body gets its positions scaled, the rest shared: 2 ms after the first.
 
 ### What three.js gives for it
 
@@ -117,10 +176,17 @@ SwiftShader's slow frames don't skip it).  The median frame on the way is
 | the atmosphere's first frame, at 1.1–1.5 px | 100–270 ms (its four tables) | gone: the tables built on the way |
 
 The work isn't gone: it's moved to the start of the travel, where the
-destination is a point and the frame is the starry sky, a map a frame.  A
-single big map is still one upload: Mars's 8192×4096 terrain (about
-400 ms on SwiftShader) and the star names' sheet (330–370 ms) are each one
-slow frame early in the flight on SwiftShader.
+destination is a point and the frame is the starry sky, a step a frame.
+Since the strips, the decode off the thread and the compiles ahead (the
+same flights):
+
+| | Before | After |
+|---|---|---|
+| Earth's slowest upload step | 104 ms (a 4096 map in one call, from a bitmap made on the main thread) | 18 ms |
+| Earth's upload steps, all told | 282 ms | 102 ms |
+| the star names' sheet | 366–385 ms in one step | 72 ms, its GPU copy and mipmaps, which SwiftShader does on the CPU |
+| the atmosphere pass's first draws | a 200 ms frame (its program, with the Milky Way's) | the pass compiled on the way; 52 ms left, the Milky Way's |
+| the scene's animation on Earth's flight | 22–31 ms a frame (the clouds' noise) | about 8 |
 
 ### On an M2
 
@@ -136,13 +202,32 @@ unpremultiplies, decodes what isn't), so the upload now takes an
 ImageBitmap of it made off the thread with the flip done
 (`bitmapReady`, `uploadMap`), and puts the element back after.
 
+The next snapshot, with those bitmaps, still had Earth's upload steps at
+47 to 93 ms: `createImageBitmap` of an element is made on the main thread,
+in the call.  And the scene's `update` was 18 ms a frame, the clouds'
+noise among it; a 185 ms first frame (the near surfaces' spheres, the
+atmosphere's first table and its compile) and frames of 104 to 125 ms
+near the end with no step before them (the atmosphere pass's programs,
+compiled as it first drew Earth, and Cesium's layer coming in).  Hence
+the decode from the bytes, the strips, the compiles ahead, the noise's
+worker and the spheres (above).
+
 ## Not yet
 
 - **Cesium's layers' wake.**  A body with a Cesium layer (Earth; the Moon
   and Mars with ion) wakes it as the camera comes near: its first tiles,
   GIBS's night lights, and two programs still compiled as Earth reaches
   6 px (the surface's variant, `uDiscInflate`).  Its passes' programs are
-  compiled on the way now.
+  compiled on the way now.  Its imagery's first textures (two 4096 × 2048
+  `texImage2D`s, 108 ms on SwiftShader with `?cesium=page`) land as the
+  layer comes in, at 2 to 6 px; on the guest page they're the guest's,
+  and the frame held for its view waits for them.  Waking the guest on
+  the way, its frames drawn and not shown, would move them.
+- **The first draw of a body's near surface** compiles its program: the
+  surface is built (`preloadNear`, in the frame's animation) and drawn,
+  a sub-pixel disc, in the same frame, before `compile:` can run.
+- **The Milky Way's and the galaxies' passes** compile as they first draw
+  on the way (a 52 ms frame on SwiftShader).
 - **SwiftShader hides the GPU's share.**  Its frames time the CPU's issue;
   the copy and mipmaps of an upload, and the atmosphere's tables (3.4 s for
   one of them), land in the next frame, which the tick-to-tick `slow` list
@@ -150,7 +235,7 @@ ImageBitmap of it made off the thread with the flip done
   latter; the real GPU's numbers are the `slow` list in a snapshot.
 - **The star names' sheet** is 6086 px square for 3,360 names, each in a
   square cell as wide as its name (a point sprite); a packing of its own
-  would make it a fraction of that.
+  would make it a fraction of that, and its strips fewer.
 - **The satellites** (the Moon's flight passes Earth with the orbits on)
   load and build their sheets on arriving.
 - **Settle tasks**: nothing uses the settle phase yet; the arrival's own

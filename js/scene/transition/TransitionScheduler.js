@@ -41,14 +41,33 @@ export const HISTORY = 8
 
 
 /**
- * A frame this much longer than the last is slow: recorded in the report
- * with the steps that ran before it, and after a GPU step, the GPU rests.
+ * A frame longer than this, and than SLOW_FACTOR of the machine's usual
+ * frame, is slow: recorded in the report with the steps that ran before it,
+ * and after a GPU step, the GPU rests.
  */
 export const SLOW_FRAME_MS = 25
 
 
-/** A frame's time, for counting the frames a GPU rest lasts */
+/** A slow frame is this many of the usual frame's time, or more */
+export const SLOW_FACTOR = 1.5
+
+
+/**
+ * A frame's time until the machine's own is known: the usual frame, a
+ * running mean of the frames that came after no GPU step, counts the frames
+ * a rest lasts.  On a machine whose every frame took over SLOW_FRAME_MS
+ * (SwiftShader's 50 ms), each counted slow, and the GPU rested after every
+ * step: Earth's maps weren't up when it was first drawn.
+ */
 export const FRAME_MS = 16.7
+
+
+/** The running mean's weight for a frame */
+const FRAME_MEAN_WEIGHT = 0.1
+
+
+/** A frame longer than this (a tab in the background) isn't in the mean */
+const FRAME_MEAN_MAX_MS = 1000
 
 
 /** The most frames a GPU rest lasts */
@@ -168,6 +187,8 @@ export default class TransitionScheduler {
     this._lastTick = null
     this._lastRan = []
     this._rest = 0
+    /** The usual frame's time, ms (FRAME_MS) */
+    this.frameMs = FRAME_MS
   }
 
 
@@ -275,15 +296,18 @@ export default class TransitionScheduler {
     this._lastTick = t0
     const ranBefore = this._lastRan
     this._lastRan = []
+    if (gap > 0 && gap < FRAME_MEAN_MAX_MS && !ranBefore.some((r) => r.gpu)) {
+      this.frameMs += (gap - this.frameMs) * FRAME_MEAN_WEIGHT
+    }
     if (!t) {
       return
     }
-    if (gap > SLOW_FRAME_MS && ranBefore.length > 0) {
+    if (gap > Math.max(SLOW_FRAME_MS, SLOW_FACTOR * this.frameMs) && ranBefore.length > 0) {
       if (t.slow.length < MAX_SLOW) {
         t.slow.push({atMs: t0, ms: gap, ran: ranBefore})
       }
       if (ranBefore.some((r) => r.gpu)) {
-        this._rest = Math.min(MAX_REST, Math.floor(gap / FRAME_MS) - 1)
+        this._rest = Math.min(MAX_REST, Math.floor(gap / this.frameMs) - 1)
       }
     }
     const resting = this._rest > 0

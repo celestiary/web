@@ -201,4 +201,34 @@ describe('TransitionScheduler', () => {
     s.tick()
     expect(t.report().slow).toEqual([])
   })
+  it('judges a slow frame against the machine\'s usual frame', () => {
+    const {s, clock} = scheduler()
+    let gpu = 0
+    s.addPreparer((t) => t.add({name: 'upload', gpu: true, step: () => ++gpu >= 10}))
+    // A machine whose frames take 50 ms, before the travel.
+    s.tick()
+    for (let i = 0; i < 60; i++) {
+      clock.ms += 50
+      s.tick()
+    }
+    expect(s.frameMs).toBeGreaterThan(45)
+    const t = s.begin('travel', {})
+    s.tick()
+    clock.ms += 60 // not slow there
+    s.tick()
+    clock.ms += 50
+    s.tick()
+    expect(gpu).toBe(3)
+    expect(t.report().slow).toEqual([])
+    clock.ms += 200 // slow: rests 200 / 50 - 1 = 3 frames
+    s.tick()
+    clock.ms += 50
+    s.tick()
+    clock.ms += 50
+    s.tick()
+    expect(gpu).toBe(3)
+    clock.ms += 50
+    s.tick()
+    expect(gpu).toBe(4)
+  })
 })

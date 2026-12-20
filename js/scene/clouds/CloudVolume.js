@@ -26,7 +26,7 @@ import {
   WebGLRenderTarget,
 } from 'three'
 import {perf} from '../../perf/perf.js'
-import {BLUE_NOISE_SIZE, blueNoise, detailNoise, shapeNoise} from './cloudNoise.js'
+import {BLUE_NOISE_SIZE, DETAIL_SIZE, SHAPE_SIZE, blueNoise, detailNoise, shapeNoise} from './cloudNoise.js'
 import {
   DIRECT_SHARE, EDDINGTON_SOURCE_SCALE, MU_SUN_MIN, cloudParams, deltaEddington, deltaScaled, deltaScaledAsymmetry,
   eddingtonGamma, phaseTable,
@@ -68,9 +68,11 @@ export default class CloudVolume {
    * @param {boolean} [opts.generate] Build the noise textures (default: in
    *   a browser); tests skip it
    * @param {string} [opts.search] The page's query string, for the options
+   * @param {Function} [opts.noiseWorker] () → the worker that builds the
+   *   noise, or null to build it here (the page's: noiseWorker)
    */
   constructor(groundRadius, cloudMap, {params = cloudParams('earth'), generate = typeof requestAnimationFrame === 'function',
-    search = typeof location !== 'undefined' ? location.search : ''} = {}) {
+    search = typeof location !== 'undefined' ? location.search : '', noiseWorker = () => pageNoiseWorker(search)} = {}) {
     this.groundRadius = groundRadius
     this.cloudMap = cloudMap
     this.params = params
@@ -82,6 +84,9 @@ export default class CloudVolume {
     this._shape = null
     this._detail = null
     this._steps = null
+    this._noiseWorker = noiseWorker
+    // The worker's noise, in until update takes it.
+    this._fromWorker = null
     // The raw march, and the two resolved targets the history ping-pongs
     // between.
     this._raw = null
@@ -117,8 +122,33 @@ export default class CloudVolume {
   }
 
 
-  /** Begin building the noise textures, a slice a step (update). */
+  /**
+   * Begin building the noise textures: in a worker (noiseWorker.js), or
+   * where there's none, a slice a step (update).
+   */
   _startGeneration() {
+    const worker = this._noiseWorker()
+    if (worker) {
+      this.status.worker = true
+      requestNoise(worker).then((noise) => {
+        if (!this.ready && !this._steps) {
+          this._fromWorker = noise
+        }
+      }, (err) => {
+        console.warn('[clouds] the noise worker failed; building it here', err)
+        this.status.worker = false
+        if (!this.ready && !this._steps) {
+          this._startSlices()
+        }
+      })
+      return
+    }
+    this._startSlices()
+  }
+
+
+  /** Begin building the noise textures here, a slice a step (update). */
+  _startSlices() {
     this._shape = shapeNoise()
     this._detail = detailNoise()
     const shape = this._shape
@@ -139,12 +169,24 @@ export default class CloudVolume {
 
   /**
    * Build the noise textures a little further, within a time budget: called
-   * every frame (the cloud shell's preAnimCb).  Uploads them when done.
+   * every frame (the cloud shell's preAnimCb).  Uploads them when done, or
+   * when the worker's are in.
    *
    * @param {number} [budgetMs]
    */
   update(budgetMs = GENERATE_BUDGET_MS) {
-    if (this.ready || !this._steps) {
+    if (this.ready) {
+      return
+    }
+    if (this._fromWorker) {
+      const {shape, detail, blue} = this._fromWorker
+      this._fromWorker = null
+      this.status.shapeSlices = SHAPE_SIZE
+      this.status.detailSlices = DETAIL_SIZE
+      this._noiseReady({data: shape, size: SHAPE_SIZE}, {data: detail, size: DETAIL_SIZE}, blue)
+      return
+    }
+    if (!this._steps) {
       return
     }
     const start = performance.now()
@@ -152,15 +194,26 @@ export default class CloudVolume {
     while (!next.done && performance.now() - start < budgetMs) {
       next = this._steps.next()
     }
-    this.status.ms += performance.now() - start
     if (next.done) {
-      const u = this.material.uniforms
-      u.tShape.value = noiseTexture(this._shape)
-      u.tDetail.value = noiseTexture(this._detail)
       this._steps = null
-      this.ready = true
-      this._readyAt = performance.now()
+      this._noiseReady(this._shape, this._detail, blueNoise(BLUE_NOISE_SIZE))
     }
+    this.status.ms += performance.now() - start
+  }
+
+
+  /**
+   * @param {object} shape {data, size}
+   * @param {object} detail
+   * @param {Uint8Array} blue The blue-noise tile
+   */
+  _noiseReady(shape, detail, blue) {
+    const u = this.material.uniforms
+    u.tShape.value = noiseTexture(shape)
+    u.tDetail.value = noiseTexture(detail)
+    u.tBlueNoise.value = blueNoiseTexture(blue)
+    this.ready = true
+    this._readyAt = performance.now()
   }
 
 
@@ -170,7 +223,12 @@ export default class CloudVolume {
    * frame loop's budget would take minutes on SwiftShader.
    */
   finish() {
-    if (this._steps) {
+    if (!this.ready && !this._steps && !this._fromWorker && this.status.worker) {
+      // The worker's are on their way: here, at once, instead.
+      this.status.worker = false
+      this._startSlices()
+    }
+    if (this._steps || this._fromWorker) {
       this.update(Infinity)
     }
     this._readyAt = -Infinity
@@ -416,6 +474,65 @@ function newTarget(w, h) {
 }
 
 
+let noiseWorkerShared = null
+let noiseRequests = 0
+
+
+/**
+ * @param {string} search The page's query string: `cloudWorker=0` builds
+ *   the noise on the main thread, as before
+ * @returns {?Worker} The page's noise worker (noiseWorker.js), made at the
+ *   first ask; null where there are no workers
+ */
+function pageNoiseWorker(search) {
+  if (noiseWorkerShared === null) {
+    noiseWorkerShared = false
+    if (typeof Worker === 'function' && typeof document === 'object' &&
+      new URLSearchParams(search).get('cloudWorker') !== '0') {
+      try {
+        noiseWorkerShared = new Worker(new URL('clouds/noise-worker.js', document.baseURI).href)
+      } catch {
+        noiseWorkerShared = false
+      }
+    }
+  }
+  return noiseWorkerShared || null
+}
+
+
+/**
+ * @param {object} worker
+ * @returns {Promise<object>} {shape, detail, blue}: the noise's bytes
+ */
+export function requestNoise(worker) {
+  const id = ++noiseRequests
+  return new Promise((resolve, reject) => {
+    const onMessage = ({data}) => {
+      if (data?.id !== id) {
+        return
+      }
+      done()
+      if (data.error) {
+        reject(new Error(data.error))
+      } else {
+        resolve(data)
+      }
+    }
+    const onError = (event) => {
+      done()
+      reject(new Error(event?.message ?? 'worker failed'))
+    }
+    const done = () => {
+      worker.removeEventListener('message', onMessage)
+      worker.removeEventListener('error', onError)
+    }
+    worker.addEventListener('message', onMessage)
+    worker.addEventListener('error', onError)
+    worker.postMessage({id, shapeSize: SHAPE_SIZE, detailSize: DETAIL_SIZE, blueSize: BLUE_NOISE_SIZE})
+  })
+}
+
+
 /** The noise generation's time budget per frame, ms. */
 export const GENERATE_BUDGET_MS = 6
 /** How long the volume takes to come in once its textures are built, ms. */
@@ -570,11 +687,12 @@ function phaseTexture(phase) {
 
 
 /**
- * @returns {DataTexture} The blue-noise tile (cloudNoise.blueNoise), tiling,
+ * @param {Uint8Array} tile cloudNoise.blueNoise's
+ * @returns {DataTexture} The blue-noise tile, tiling,
  *   read by texel: the march's jitter phase per pixel
  */
-function blueNoiseTexture() {
-  const tex = new DataTexture(blueNoise(BLUE_NOISE_SIZE), BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, RedFormat, UnsignedByteType)
+function blueNoiseTexture(tile) {
+  const tex = new DataTexture(tile, BLUE_NOISE_SIZE, BLUE_NOISE_SIZE, RedFormat, UnsignedByteType)
   tex.wrapS = tex.wrapT = RepeatWrapping
   tex.minFilter = tex.magFilter = NearestFilter
   tex.generateMipmaps = false
@@ -629,7 +747,8 @@ function newMarchMaterial(params, groundRadius, coverage) {
       tShape: {value: null},
       tDetail: {value: null},
       tPhase: {value: phase ? phaseTexture(phase) : null},
-      tBlueNoise: {value: blueNoiseTexture()},
+      // With the noise (_noiseReady): the march draws nothing before.
+      tBlueNoise: {value: null},
       uShapeScale: {value: SHAPE_SCALE_M},
       uDetailScale: {value: DETAIL_SCALE_M},
       // The delta-scaled extinction of the stratiform and the convective

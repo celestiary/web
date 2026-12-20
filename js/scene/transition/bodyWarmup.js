@@ -1,4 +1,4 @@
-import {Vector3} from 'three'
+import {LinearFilter, RGBAFormat, Texture, UnsignedByteType, Vector3} from 'three'
 import {LOAD_FRAC as PLACES_LOAD_FRAC} from '../Places.js'
 
 
@@ -141,9 +141,33 @@ export function needsUpload(texture, properties) {
 }
 
 
-// Each map's bitmap, made off the main thread (bitmapReady): {image, bitmap,
-// done}, by texture.
+// Each map's upload in the making (bitmapReady, uploadMap), by texture:
+// {image, bitmap, done, strips, staging, next}.
 const bitmaps = new WeakMap()
+
+
+/**
+ * A map over this many pixels goes up in strips (uploadMap): on an M2 a
+ * 4096 × 2048 map took 47 to 93 ms in a call even from a bitmap.
+ */
+export const STRIP_PIXELS = 1 << 19
+
+
+/** The strips a step uploads, after the first, while within this */
+export const STRIP_BUDGET_MS = 3
+
+
+/**
+ * @param {object} texture
+ * @param {object} image Its bitmap
+ * @returns {boolean} Whether it goes up in strips: a plain 8-bit RGBA map
+ *   over STRIP_PIXELS, with the GL to copy it
+ */
+function stripped(texture, image) {
+  return image.width * image.height > STRIP_PIXELS && typeof texture.clone === 'function' &&
+    texture.format === RGBAFormat && texture.type === UnsignedByteType &&
+    !texture.internalFormat && texture.mipmaps.length === 0 && !texture.isDataTexture
+}
 
 
 /**
@@ -152,32 +176,62 @@ const bitmaps = new WeakMap()
  * and decoded, in the upload's call): on an M2, 80 to 127 ms for each of
  * Earth's 4096 × 2048 maps, 71 for the Moon's.  So an ImageBitmap of it is
  * made first, flipped as the texture wants, off the thread
- * (`createImageBitmap`), and the upload takes that.  Anything else, or
- * where there's no createImageBitmap, is ready as it is.
+ * (`createImageBitmap`), and then, for a big map, the strips it goes up in
+ * (stripped).  Anything else, or where there's no createImageBitmap, is
+ * ready as it is.
  *
  * @param {object} texture
- * @returns {boolean} False while its bitmap is being made
+ * @returns {boolean} False while its bitmaps are being made
  */
 export function bitmapReady(texture) {
   const image = texture.image
-  if (typeof createImageBitmap !== 'function' || typeof HTMLImageElement === 'undefined' ||
-    !(image instanceof HTMLImageElement)) {
+  if (typeof createImageBitmap !== 'function') {
+    return true
+  }
+  if (isCanvas(image)) {
+    // A big canvas (the names' sheet, 6086 px square) goes up in strips,
+    // each snapshotted as it's wanted (uploadStrips).
+    if (stripped(texture, image) && bitmaps.get(texture)?.image !== image) {
+      dropUpload(texture)
+      const rows = Math.max(1, Math.floor(STRIP_PIXELS / image.width))
+      const strips = []
+      for (let y = 0; y < image.height; y += rows) {
+        const h = Math.min(rows, image.height - y)
+        strips.push({source: y, y: texture.flipY ? image.height - y - h : y, h, bitmap: null, made: null})
+      }
+      bitmaps.set(texture, {image, bitmap: null, done: true, strips, size: [image.width, image.height],
+        staging: null, next: 0, opts: bitmapOptions(texture)})
+    }
+    return true
+  }
+  if (typeof HTMLImageElement === 'undefined' || !(image instanceof HTMLImageElement)) {
     return true
   }
   let entry = bitmaps.get(texture)
   if (entry?.image !== image) {
-    entry = {image, bitmap: null, done: false}
+    dropUpload(texture)
+    entry = {image, bitmap: null, done: false, strips: null, staging: null, next: 0}
     bitmaps.set(texture, entry)
-    // three uploads its sRGB and linear maps with no colour conversion
-    // (their primaries are the working space's), so none here either.
-    createImageBitmap(image, {
-      imageOrientation: texture.flipY ? 'flipY' : 'from-image',
-      premultiplyAlpha: texture.premultiplyAlpha ? 'premultiply' : 'none',
-      colorSpaceConversion: 'none',
-    }).then((bitmap) => {
-      entry.bitmap = bitmap
-      entry.done = true
-    }, () => {
+    decodeOffThread(image, bitmapOptions(texture)).then((bitmap) => {
+      if (!stripped(texture, bitmap)) {
+        entry.bitmap = bitmap
+        entry.done = true
+        return
+      }
+      // Its strips, in the GL's row order (the bitmap is flipped already).
+      const rows = Math.max(1, Math.floor(STRIP_PIXELS / bitmap.width))
+      const made = []
+      for (let y = 0; y < bitmap.height; y += rows) {
+        const h = Math.min(rows, bitmap.height - y)
+        made.push(createImageBitmap(bitmap, 0, y, bitmap.width, h).then((b) => ({y, h, bitmap: b})))
+      }
+      return Promise.all(made).then((strips) => {
+        entry.strips = strips
+        entry.size = [bitmap.width, bitmap.height]
+        entry.done = true
+      }).finally(() => bitmap.close?.())
+    }).catch(() => {
+      entry.strips = null
       entry.done = true
     })
     return false
@@ -187,21 +241,101 @@ export function bitmapReady(texture) {
 
 
 /**
- * Upload a map, from its bitmap where bitmapReady made one: the texture
- * takes the bitmap (unflipped: it's flipped already) for the upload, then
- * its own image again, so whatever later updates it does as before.  The
- * GPU holds the same pixels either way; the bitmap is freed.
+ * @param {object} image
+ * @returns {boolean} Whether it's a canvas
+ */
+function isCanvas(image) {
+  return (typeof HTMLCanvasElement !== 'undefined' && image instanceof HTMLCanvasElement) ||
+    (typeof OffscreenCanvas !== 'undefined' && image instanceof OffscreenCanvas)
+}
+
+
+/**
+ * three uploads its sRGB and linear maps with no colour conversion (their
+ * primaries are the working space's), so none here either.
+ *
+ * @param {object} texture
+ * @returns {object} createImageBitmap's options for its upload
+ */
+function bitmapOptions(texture) {
+  return {
+    imageOrientation: texture.flipY ? 'flipY' : 'from-image',
+    premultiplyAlpha: texture.premultiplyAlpha ? 'premultiply' : 'none',
+    colorSpaceConversion: 'none',
+  }
+}
+
+
+/**
+ * An image's bitmap, decoded off the main thread: from its bytes (fetched
+ * again, from the HTTP cache), since a bitmap of the element itself is made
+ * on the main thread, synchronously (Chrome: 47 to 73 ms for a 4096 × 2048
+ * map on SwiftShader's machine, the 64 to 93 ms upload steps on an M2).
+ * From the element where its bytes can't be had.
+ *
+ * @param {object} image An image element
+ * @param {object} opts createImageBitmap's
+ * @returns {Promise<object>} The ImageBitmap
+ */
+function decodeOffThread(image, opts) {
+  const src = image.currentSrc || image.src
+  if (typeof fetch !== 'function' || !src) {
+    return createImageBitmap(image, opts)
+  }
+  const mode = image.crossOrigin === null || image.crossOrigin === undefined ? 'same-origin' : 'cors'
+  return fetch(src, {mode, credentials: image.crossOrigin === 'use-credentials' ? 'include' : 'same-origin'})
+      .then((response) => {
+        if (!response.ok) {
+          throw new Error(`${response.status}`)
+        }
+        return response.blob()
+      })
+      .then((blob) => createImageBitmap(blob, opts))
+      .catch(() => createImageBitmap(image, opts))
+}
+
+
+/**
+ * Forget a map's upload in the making, freeing its bitmaps and staging.
+ *
+ * @param {object} texture
+ */
+export function dropUpload(texture) {
+  const entry = bitmaps.get(texture)
+  if (!entry) {
+    return
+  }
+  bitmaps.delete(texture)
+  entry.bitmap?.close?.()
+  entry.strips?.forEach((s) => s.bitmap?.close?.())
+  entry.staging?.dispose()
+}
+
+
+/**
+ * Upload a map, from the bitmap bitmapReady made: the texture takes the
+ * bitmap (unflipped: it's flipped already) for the upload, then its own
+ * image again, so whatever later updates it does as before.  A big map goes
+ * up in strips over several calls, into a staging texture three doesn't
+ * draw, then is copied on the GPU into its own at once (allocated then, its
+ * mipmaps made from the copy), so no frame draws it half there.  The GPU
+ * holds the same pixels either way; the bitmaps are freed.
  *
  * @param {object} renderer
  * @param {object} texture
+ * @returns {boolean|string} Whether it's up; false: call again; 'wait': a
+ *   strip is still being made, call again later
  */
 export function uploadMap(renderer, texture) {
   const entry = bitmaps.get(texture)
+  if (entry?.image === texture.image && entry.strips) {
+    return uploadStrips(renderer, texture, entry)
+  }
   const bitmap = entry?.image === texture.image ? entry.bitmap : null
   bitmaps.delete(texture)
   if (!bitmap) {
     renderer.initTexture(texture)
-    return
+    return true
   }
   const {image, flipY} = texture
   texture.image = bitmap
@@ -213,6 +347,96 @@ export function uploadMap(renderer, texture) {
     texture.flipY = flipY
     bitmap.close?.()
   }
+  return true
+}
+
+
+/**
+ * @param {object} renderer
+ * @param {object} texture
+ * @param {object} entry Its upload (bitmaps)
+ * @returns {boolean|string} Whether it's up, or 'wait' (uploadMap)
+ */
+function uploadStrips(renderer, texture, entry) {
+  const gl = renderer.getContext()
+  const state = renderer.state
+  if (!entry.staging) {
+    const [width, height] = entry.size
+    const staging = new Texture()
+    staging.image = {width, height}
+    staging.colorSpace = texture.colorSpace
+    staging.generateMipmaps = false
+    staging.minFilter = staging.magFilter = LinearFilter
+    staging.flipY = false
+    staging.source.dataReady = false
+    staging.needsUpdate = true
+    renderer.initTexture(staging)
+    entry.staging = staging
+  }
+  entry.version ??= texture.version
+  const t0 = performance.now()
+  while (entry.next < entry.strips.length) {
+    if (entry.next > 0 && performance.now() - t0 > STRIP_BUDGET_MS) {
+      return false
+    }
+    const strip = entry.strips[entry.next]
+    if (!strip.bitmap) {
+      // A canvas's strip, snapshotted when it's wanted, and the next's: a
+      // step's work (the snapshot is a copy, here), or a wait.
+      let started = false
+      for (const s of entry.strips.slice(entry.next, entry.next + 2)) {
+        started ||= !s.made
+        s.made ??= createImageBitmap(entry.image, 0, s.source, entry.size[0], s.h, entry.opts)
+            .then((b) => {
+              if (bitmaps.get(texture) === entry) {
+                s.bitmap = b
+              } else {
+                b.close?.()
+              }
+            }, () => {
+              s.failed = true
+            })
+      }
+      if (strip.failed) {
+        dropUpload(texture)
+        return true
+      }
+      return started ? false : 'wait'
+    }
+    entry.next++
+    state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(entry.staging).__webglTexture)
+    state.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+    state.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    state.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE)
+    state.pixelStorei(gl.UNPACK_ALIGNMENT, 4)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, strip.y, strip.bitmap.width, strip.h,
+        gl.RGBA, gl.UNSIGNED_BYTE, strip.bitmap)
+    strip.bitmap.close?.()
+    strip.bitmap = null
+    state.unbindTexture()
+    if (entry.next < entry.strips.length) {
+      // The copy waits for a step of its own.
+      continue
+    }
+    return false
+  }
+  // Its own storage, then the copy (copyTextureToTexture makes the mipmaps).
+  // If the page drew it meanwhile, three uploaded it then; if it changed
+  // meanwhile (a canvas redrawn), three uploads it as it is now.
+  if (renderer.properties.get(texture).__version !== texture.version && entry.version === texture.version) {
+    const {mipmapsAutoUpdate} = texture
+    texture.source.dataReady = false
+    texture.mipmapsAutoUpdate = false
+    try {
+      renderer.initTexture(texture)
+    } finally {
+      texture.source.dataReady = true
+      texture.mipmapsAutoUpdate = mipmapsAutoUpdate
+    }
+    renderer.copyTextureToTexture(entry.staging, texture)
+  }
+  dropUpload(texture)
+  return true
 }
 
 
@@ -334,6 +558,7 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
   const properties = renderer.properties
   const tries = new Map()
   const uploaded = new WeakSet()
+  let inProgress = null
   let compiling = false
   let compiled = false
   // A root is a node drawn in the scene with its camera, or {node, scene,
@@ -388,12 +613,27 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
       if (!compiled) {
         return 'idle'
       }
+      // A big map's strips, one step after another.
+      if (inProgress) {
+        const up = uploadMap(renderer, inProgress)
+        if (up === 'wait') {
+          return 'idle'
+        }
+        if (up) {
+          inProgress = null
+        }
+        return false
+      }
       let waiting = false
       for (const material of materials()) {
         for (const texture of materialTextures(material, properties)) {
           // Once each: a map the page redraws (the clouds' tiles as they
           // land) is the page's to upload again.
-          if (uploaded.has(texture) || !needsUpload(texture, properties)) {
+          if (uploaded.has(texture)) {
+            continue
+          }
+          if (!needsUpload(texture, properties)) {
+            dropUpload(texture)
             continue
           }
           if (!bitmapReady(texture)) {
@@ -401,8 +641,11 @@ export function addWarmTasks(transition, ui, name, roots, {priority = 0, ready =
             continue
           }
           uploaded.add(texture)
-          uploadMap(renderer, texture)
-          return false
+          const up = uploadMap(renderer, texture)
+          if (up !== true) {
+            inProgress = texture
+          }
+          return up === 'wait' ? 'idle' : false
         }
       }
       return loaded() && !waiting ? true : 'idle'
