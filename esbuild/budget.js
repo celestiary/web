@@ -169,8 +169,12 @@ export const STATIC_BUDGET = {
   // the guest origins and hosts and layer mode's origins, a few strings)
   // took it to the limit, so 2,523.  2,525, so 2,526, with a flight's
   // exposure from the homepage (scene/flightExposure.js and its use in
-  // ThreeUI: the stars on the way; the flight is the first load's).
-  totalMinifiedKB: 2526,
+  // ThreeUI: the stars on the way; the flight is the first load's).  2,533
+  // (2,534 with the ion token), so 2,535, with a travel's preparation (scene/transition/: the scheduler,
+  // the bodies' and overlays' warm-up, the atmosphere's tables ahead;
+  // design/Transitions.md): it has to be in before the homepage's first
+  // flight, whose stutter it is for.
+  totalMinifiedKB: 2535,
   // The same, gzipped (what crosses the wire).  Main: 661 KB; 729 KB on
   // 2026-10-27, when the Rubin app's panel (ui/RubinApp.jsx, with its icon
   // and token codec) took it to 731.  Loading the panel lazily cost more,
@@ -208,8 +212,9 @@ export const STATIC_BUDGET = {
   // panel (#384: ControlPanel viewHtml and historySectionHtml).
   // 783 and a fraction with the ion token, so 784, with the sea ice atlas's
   // first-load part (#396, as above).  784 and a fraction, so 785, with a
-  // flight's exposure from the homepage (as above).
-  totalGzipKB: 785,
+  // flight's exposure from the homepage (as above).  787, so 788, with a
+  // travel's preparation (as above).
+  totalGzipKB: 788,
   // The largest single first-load file, minified.  Main: 695 KB.  759 with
   // three.js 0.187, the file three is in (758 KB of it three's).
   largestChunkMinifiedKB: 765,
@@ -266,8 +271,9 @@ export const RUNTIME_BUDGET = {
   // bodies.json gzipped, with the panel's code (measured here 1,062.9
   // before and 1,063.6 after, with a favicon request CI doesn't count): 1,057.
   // A flight's exposure from the homepage (scene/flightExposure.js, about
-  // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.
-  ready: {requests: 28, kb: 1058},
+  // 0.6 KB gzipped) took CI's run to 1,057.0, at the limit: 1,058.  A
+  // travel's preparation (scene/transition/, about 2 KB gzipped): 1,061.
+  ready: {requests: 28, kb: 1061},
   // After #259: 39 requests, 3,918 KB.  Raised from #258's 29 requests:
   // the catalogue's faint tiers are 12 packs where stars.dat was one file,
   // by design (a deep link needs only its field's; DESIGN.md "The star

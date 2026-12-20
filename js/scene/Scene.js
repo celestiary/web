@@ -551,6 +551,28 @@ export default class Scene {
 
   /**
    * @param {string} key Of OVERLAY_KEYS
+   * @returns {boolean} Whether its setting has it on, shown yet or not (the
+   *   homepage holds the overlays hidden: overlayShown)
+   */
+  overlayOn(key) {
+    return Boolean(this._settings[key])
+  }
+
+
+  /**
+   * The nodes of every overlay its setting has on, shown yet or not (the
+   * homepage holds them hidden until a flight arrives): what a travel's
+   * arrival will draw (design/Transitions.md, overlayPreparer).
+   *
+   * @returns {Array<object>}
+   */
+  overlayNodesOn() {
+    return OVERLAY_KEYS.filter((key) => this.overlayOn(key)).flatMap((key) => this._overlayNodes(key)).filter(Boolean)
+  }
+
+
+  /**
+   * @param {string} key Of OVERLAY_KEYS
    * @returns {Array<?object>} The group's nodes now (some may be null:
    *   not built yet)
    */
