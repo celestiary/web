@@ -7,11 +7,13 @@ import {
   LinearSRGBColorSpace,
   SRGBColorSpace,
   Matrix3,
+  Mesh,
   NeutralToneMapping,
   Object3D,
   OrthographicCamera,
   Quaternion,
   PerspectiveCamera,
+  PlaneGeometry,
   Scene,
   UnsignedByteType,
   UnsignedInt248Type,
@@ -25,7 +27,7 @@ import {atmosphereBody, atmosphereResolvable} from './scene/atmos/atmosphereBody
 import {setDrawingBuffer} from './scene/farPoint.js'
 import {
   groundAlbedo, mieParams, ozoneParams, precomputeInScatter, precomputeInScatterMs, precomputeMultiScatter,
-  precomputeTransmittance,
+  precomputeStandIns, precomputeTransmittance,
 } from './scene/atmos/AtmospherePrecompute'
 import {groundAlbedoStale} from './scene/atmos/groundLight.js'
 import CesiumLayers from './scene/cesium/CesiumLayers'
@@ -35,6 +37,8 @@ import {
   limitingMagnitude, luminousDiscGain, meanLogLuminance, meteredGain, skyExposure, skyGain, starClipZ, starSprite,
   sunlitBodyCap, sunlitBodyGain, METER_GAIN_MAX,
 } from './scene/exposure.js'
+import TransitionScheduler from './scene/transition/TransitionScheduler.js'
+import {bodyPreparer, overlayPreparer} from './scene/transition/bodyWarmup.js'
 import {flightBoost, flightCompression, flightExposure, flightMode, flightSpanStops} from './scene/flightExposure.js'
 import {clampEv, renderExposure} from './scene/evCompensation.js'
 import {clampStarMag} from './scene/starMagnitude.js'
@@ -99,6 +103,14 @@ const SUNLIT_TYPES = new Set(['planet', 'moon', 'spacecraft'])
 const SEAT_NEAR_M = 0.3
 /** A zoom that moves the camera this much of its distance, relative, leaves a seat. */
 const SEAT_ZOOM_LEAVES = 1e-9
+
+
+/** @param {?object} tables Atmosphere tables (ThreeUi._stepAtmTables) to free */
+function disposeTables(tables) {
+  for (const key of ['transmittance', 'inScatter', 'multiScatter', 'inScatterMs']) {
+    tables?.[key]?.dispose()
+  }
+}
 
 
 export default class ThreeUi {
@@ -177,6 +189,18 @@ export default class ThreeUi {
     // exposure the frame would have without it.
     this._approach = null
     this._liveExposure = null
+    // Scene changes with a lifecycle (design/Transitions.md): a travel's
+    // destination prepared on the way (approach begins one).
+    this.transitions = new TransitionScheduler()
+    this.transitions.addPreparer(bodyPreparer(this, () => this.sceneManager?.objects,
+        () => this.sceneManager?.overlayOn?.('p') ?? true))
+    this.transitions.addPreparer(overlayPreparer(this, () => this.sceneManager?.overlayNodesOn?.()))
+    this.transitions.addPreparer((transition, {body}) => {
+      const task = this.atmosphereTables(body)
+      if (task) {
+        transition.add(task)
+      }
+    })
     // How a flight from the homepage adapts (flightExposure.js:
     // `?flightExposure=fast|over|eye`).
     this.flightMode = flightMode(params.get('flightExposure'))
@@ -679,6 +703,10 @@ export default class ThreeUi {
       this.arController.updateFrame()
     }
     perf.end('update')
+    // A travel's preparation, a few steps a frame (design/Transitions.md).
+    perf.begin('transition')
+    this.transitions?.tick()
+    perf.end('transition')
     // Render scene to RT, then composite atmosphere fullscreen pass to screen.
     // An active Cesium layer hides the body's own surface before the scene
     // render and composites Cesium's globe into the RT after it.
@@ -1145,6 +1173,11 @@ export default class ThreeUi {
     if (!tween?.travelProgress || !(body?.props?.radius?.scalar > 0) || body.props.type === 'star') {
       return
     }
+    // The destination and what's beside it prepared on the way
+    // (design/Transitions.md): near surfaces, shaders, maps.
+    this.transitions?.begin(`travel:${body.props.name}`, {
+      body, arrivalWorld: arrivalWorld.clone(), fromWorld: this.camera.getWorldPosition(new Vector3()),
+    })
     this._worldGroup ??= this.scene.getObjectByName('WorldGroup') ?? null
     const sun = new Vector3()
     if (this._worldGroup) {
@@ -1186,6 +1219,7 @@ export default class ThreeUi {
    * took seconds to come up.  The exposure still eases to it.
    */
   settleArrival() {
+    this.transitions?.arrive()
     const a = this._approach
     this._approach = null
     this._liveExposure = null
@@ -1231,12 +1265,15 @@ export default class ThreeUi {
     this._approach = null
     this._liveExposure = null
     if (progress >= 1 && targets.obj === a.body) {
+      this.transitions?.arrive()
       // Arrived: the frame is the arrival's, at its exposure.
       this._meterGain = a.gain
       this._meterGainGoal = a.gain
       return renderExposure(this._exposureGoal, a.gain, this._evStops)
     }
-    // Interrupted: from here the exposure eases to the meter's.
+    // Interrupted: from here the exposure eases to the meter's, and the
+    // travel's preparation stops (what it did stays done).
+    this.transitions?.cancel()
     return this.renderer.toneMappingExposure
   }
 
@@ -2284,14 +2321,20 @@ export default class ThreeUi {
       for (const rt of [this._transmittanceRT, this._inScatterRT, this._multiScatterRT, this._inScatterMsRT]) {
         rt?.dispose()
       }
-      this._transmittanceRT = precomputeTransmittance(this.renderer, atmos, R)
-      this._inScatterRT = precomputeInScatter(this.renderer, atmos, R, this._transmittanceRT)
-      // The light scattered more than once (composition.md): from the
-      // transmittance, with the body's albedo for the ground's share.
-      this._multiScatterRT = precomputeMultiScatter(
-          this.renderer, atmos, R, this._transmittanceRT, atmTarget.props.albedo ?? 0)
-      this._inScatterMsRT = precomputeInScatterMs(
-          this.renderer, atmos, R, this._transmittanceRT, this._multiScatterRT)
+      // Built ahead on the way (atmosphereTables, a travel's task), or now.
+      let tables = this._atmAhead
+      this._atmAhead = null
+      if (tables?.planet !== atmTarget || !tables.inScatterMs) {
+        disposeTables(tables)
+        tables = {planet: atmTarget}
+        while (this._stepAtmTables(tables)) {
+          // the four tables, in order
+        }
+      }
+      this._transmittanceRT = tables.transmittance
+      this._inScatterRT = tables.inScatter
+      this._multiScatterRT = tables.multiScatter
+      this._inScatterMsRT = tables.inScatterMs
       u.tTransmittance.value = this._transmittanceRT.texture
       u.uUseTransmittanceLUT.value = 1.0
       u.tInScatter.value = this._inScatterRT.texture
@@ -2310,6 +2353,162 @@ export default class ThreeUi {
     }
     // Always re-enable after returning from a no-atmosphere target.
     u.uUseInScatterLUT.value = this._inScatterRT ? 1.0 : 0.0
+  }
+
+
+  /**
+   * The next of a body's four atmosphere tables (composition.md): the
+   * transmittance, the in-scatter, the light scattered more than once
+   * (from the transmittance, with the body's albedo for the ground's share)
+   * and the in-scatter of that.
+   *
+   * @param {object} tables {planet, and the tables built so far}
+   * @returns {boolean} Whether there's another to build
+   */
+  _stepAtmTables(tables) {
+    const planet = tables.planet
+    const atmos = planet.props.atmosphere
+    const R = planet.props.radius.scalar
+    if (!tables.transmittance) {
+      tables.transmittance = precomputeTransmittance(this.renderer, atmos, R)
+    } else if (!tables.inScatter) {
+      tables.inScatter = precomputeInScatter(this.renderer, atmos, R, tables.transmittance)
+    } else if (!tables.multiScatter) {
+      tables.multiScatter = precomputeMultiScatter(this.renderer, atmos, R, tables.transmittance, planet.props.albedo ?? 0)
+    } else if (!tables.inScatterMs) {
+      tables.inScatterMs = precomputeInScatterMs(this.renderer, atmos, R, tables.transmittance, tables.multiScatter)
+    }
+    return !tables.inScatterMs
+  }
+
+
+  /**
+   * A travel's task (design/Transitions.md): the destination's atmosphere
+   * prepared on the way, for the frame the pass first draws it to take.
+   * First the programs, compiled off the main thread: the tables' (their
+   * stand-ins, precomputeStandIns, kept until the tables are built) and the
+   * pass's for this body (_compileAtmPass).  Then the four tables, one a
+   * frame (it built all four at once: 100 to 270 ms on SwiftShader as Mars
+   * or Earth reached 1.4 px, each compiling its program in its draw).
+   *
+   * @param {object} planet A body with an atmosphere
+   * @returns {?object} The task, or null when its tables are in use
+   */
+  atmosphereTables(planet) {
+    if (!planet?.props?.atmosphere || this._lastAtmPlanet === planet || !this._atmMesh) {
+      return null
+    }
+    const atmos = planet.props.atmosphere
+    let compiled = null
+    return {
+      name: `atmosphere:${planet.props.name}`, gpu: true, priority: 0.25,
+      step: () => {
+        if (this._lastAtmPlanet === planet) {
+          this._disposeAtmStandIns()
+          return true
+        }
+        if (compiled === null) {
+          compiled = false
+          Promise.all([this._compileAtmStandIns(atmos), this._compileAtmPass(planet)])
+              .catch((err) => console.warn('[transition] compiling the atmosphere failed', err))
+              .finally(() => {
+                compiled = true
+              })
+          return false
+        }
+        if (!compiled) {
+          return 'idle'
+        }
+        if (this._atmAhead?.planet !== planet) {
+          disposeTables(this._atmAhead)
+          this._atmAhead = {planet}
+        }
+        const more = this._stepAtmTables(this._atmAhead)
+        if (!more) {
+          this._disposeAtmStandIns()
+        }
+        return !more
+      },
+    }
+  }
+
+
+  /**
+   * @param {object} atmos
+   * @returns {Promise} The tables' programs compiled (precomputeStandIns)
+   */
+  _compileAtmStandIns(atmos) {
+    this._disposeAtmStandIns()
+    const scene = new Scene()
+    const geometry = new PlaneGeometry(2, 2)
+    const materials = precomputeStandIns(atmos)
+    for (const material of materials) {
+      const mesh = new Mesh(geometry, material)
+      mesh.frustumCulled = false
+      scene.add(mesh)
+    }
+    this._atmStandIns = {materials, geometry}
+    // As the tables draw: into a float target, not the canvas.
+    const target = new WebGLRenderTarget(1, 1, {type: FloatType})
+    const r0 = this.renderer.getRenderTarget()
+    this.renderer.setRenderTarget(target)
+    const done = this.renderer.compileAsync(scene, this._atmCamera)
+    this.renderer.setRenderTarget(r0)
+    return done.finally(() => target.dispose())
+  }
+
+
+  /** Free the tables' stand-ins: their programs, unless a material uses them. */
+  _disposeAtmStandIns() {
+    if (this._atmStandIns) {
+      this._atmStandIns.materials.forEach((m) => m.dispose())
+      this._atmStandIns.geometry.dispose()
+      this._atmStandIns = null
+    }
+  }
+
+
+  /**
+   * Compile the atmosphere pass's programs for a body (its MIE_PEAK, CLOUDS
+   * where it has clouds, NIGHT_SKY either way), for the canvas and the
+   * meter's target: the pass's material keeps each program it has built,
+   * so a switch of its defines on the way in finds it.  Each was compiled
+   * in the frame that first drew it, as the body came near.
+   *
+   * @param {object} planet
+   * @returns {Promise}
+   */
+  _compileAtmPass(planet) {
+    const mat = this._atmMesh.material
+    if (!mat.defines) {
+      return Promise.resolve()
+    }
+    const mie = mieParams(planet.props.atmosphere)
+    const peak = Math.max(mie.peakWeight.x, mie.peakWeight.y, mie.peakWeight.z) > 0 ? 1 : 0
+    const saved = {...mat.defines}
+    const r0 = this.renderer.getRenderTarget()
+    const meterTarget = this._meterRT ?? new WebGLRenderTarget(1, 1, {type: this.hdr ? FloatType : UnsignedByteType})
+    const all = []
+    try {
+      for (const clouds of planet.props.clouds ? [0, 1] : [0]) {
+        for (const night of [0, 1]) {
+          Object.assign(mat.defines, {MIE_PEAK: peak, CLOUDS: clouds, NIGHT_SKY: night})
+          for (const target of [null, meterTarget]) {
+            this.renderer.setRenderTarget(target)
+            all.push(this.renderer.compileAsync(this._atmScene, this._atmCamera))
+          }
+        }
+      }
+    } finally {
+      Object.assign(mat.defines, saved)
+      mat.needsUpdate = true
+      this.renderer.setRenderTarget(r0)
+    }
+    return Promise.all(all).finally(() => {
+      if (meterTarget !== this._meterRT) {
+        meterTarget.dispose()
+      }
+    })
   }
 
 

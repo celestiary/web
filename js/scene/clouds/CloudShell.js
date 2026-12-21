@@ -6,10 +6,10 @@ import {
   OneFactor,
   OneMinusSrcAlphaFactor,
   ShaderMaterial,
-  SphereGeometry,
   Vector3,
 } from 'three'
 import {irradianceAt} from '../exposure.js'
+import {sphereGeometry} from '../sphereGeometry.js'
 import {CLOUD_LAYER} from '../../shared.js'
 import {CLOUD_ALBEDO} from './cloudSource.js'
 import {GROUND_LIGHT_GLSL, newGroundLightUniforms, updateGroundLight} from '../atmos/groundLight.js'
@@ -185,7 +185,7 @@ export function newCloudShell(groundRadius, cloudMap, {ready = () => true, volum
     blendSrcAlpha: OneFactor,
     blendDstAlpha: OneMinusSrcAlphaFactor,
   })
-  const shell = new Mesh(new SphereGeometry(cloudRadius, SEGMENTS, SEGMENTS / 2), material)
+  const shell = new Mesh(sphereGeometry(cloudRadius, SEGMENTS, SEGMENTS / 2), material)
   shell.name = 'clouds'
   shell.layers.set(CLOUD_LAYER)
   shell.userData.map = cloudMap

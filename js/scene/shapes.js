@@ -35,6 +35,7 @@ import {
   Vector3,
 } from 'three'
 import SpriteSheet from './SpriteSheet.js'
+import {sphereGeometry} from './sphereGeometry.js'
 import {sceneReferred} from './hdr.js'
 import {dataUrl} from '../dataUrl.js'
 import * as Shared from '../shared.js'
@@ -67,7 +68,7 @@ export function sphere(opts) {
   opts = opts || {}
   opts.radius = opts.radius || 1
   opts.resolution = opts.resolution || 128
-  const geom = new SphereGeometry(opts.radius, opts.resolution, opts.resolution / 2)
+  const geom = sphereGeometry(opts.radius, opts.resolution, opts.resolution / 2)
   if (opts.matr === undefined) {
     opts.matr = opts.wireframe ?
       sceneReferred(new MeshBasicMaterial({

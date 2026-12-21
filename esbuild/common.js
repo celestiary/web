@@ -112,6 +112,25 @@ export const cesiumGuestConfig = {
 
 
 /**
+ * The worker that builds the volumetric clouds' noise
+ * (js/scene/clouds/noiseWorker.js; atmos/clouds.md, "The noise"), into
+ * docs/clouds/.  A classic script, as the detail tiles' worker: fetched
+ * when Earth's near surface is first built.
+ */
+export const noiseWorkerConfig = {
+  entryPoints: ['./js/scene/clouds/noiseWorker.js'],
+  outfile: `${buildDir}/clouds/noise-worker.js`,
+  format: 'iife',
+  platform: 'browser',
+  target: config.target,
+  bundle: true,
+  minify: config.minify,
+  sourcemap: true,
+  logLevel: 'info',
+}
+
+
+/**
  * The worker that makes the detail tiles over Earth's Blue Marble
  * (js/scene/cesium/detailWorker.js; CESIUM.md, "Detail over the month's
  * colour"), one script beside Cesium's own workers, in docs/cesium/, which

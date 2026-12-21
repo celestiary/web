@@ -963,7 +963,7 @@ frame between the two phases where nothing is animating.
 
 Every planet and moon is gone to by one path, from the target switch to
 the arrival, and it diverges only where the surfaces do (a Cesium layer,
-an atmosphere, rings).  What a body looks like on the way is four things,
+an atmosphere, rings).  What a body looks like on the way is five things,
 each the same for all of them:
 
 | Stage | What | Where |
@@ -972,6 +972,7 @@ each the same for all of them:
 | Exposure on the way | `goTo` hands the UI the travel (`ThreeUi.approach`): from the arrival pose it works out the gain the meter will settle on there (the sunlit-disc anchor of the body and whatever else that frame holds, over an otherwise dark frame: `exposure.js arrivalGain`), and each frame of the travel renders at the exposure without the travel blended to the arrival's, evenly in stops, by the position channel's eased progress (`approachExposure`, `tween.travelProgress()`).  On arriving the meter is handed that gain; readings of frames drawn on the way don't set its goal | `ThreeUi._approachStep`, [HDR.md, travel](js/scene/HDR.md#travel) |
 | LOD hand-off | the far point's light goes over to the disc's within 4× of the distance where the mesh takes over (`farPointLevel`), the small disc draws a few pixels at their coverage and writes the sphere's depth (so the atmosphere pass draws its sky over it), and the full mesh takes over at 24 px, all at the same exposure | [the far point](#the-far-point), [Planet.md, small discs](js/scene/Planet.md#small-discs) |
 | Surface before its maps | one-texel stand-ins (the colour map's mean over the sphere, a flat normal) until each map is in, so a slow map never leaves the body missing or black | `standInMaps.js`, [Planet.md, while the maps load](js/scene/Planet.md#while-the-maps-load) |
+| Prepared on the way | the travel begins a change with a lifecycle (`ThreeUi.transitions`): the destination, its planet, the bodies seen on the way and the overlays the arrival shows have their near surfaces built, their programs compiled and their maps decoded and uploaded a step a frame while the camera travels, so the frame that first draws each does none of it | `transition/TransitionScheduler.js`, `transition/bodyWarmup.js`, [design/Transitions.md](design/Transitions.md) |
 
 Before, the exposure was the meter's alone, and the destination is a few
 pixels across until the last few frames of a travel, too late for a meter

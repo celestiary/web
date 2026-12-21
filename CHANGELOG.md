@@ -39,6 +39,18 @@ feature, the default. Featured and kind are independent: a major fix can be feat
 
 ## December 2026
 
+### Smooth flights to Earth, the Moon and Mars
+
+Flying to a planet or moon no longer stutters as it comes into view or as you arrive. Its surface, its air and the labels
+you'll see there are now readied a little at a time on the way, while it's still a point of light, instead of all at
+once on the frame it first shows.
+
+- Date: 2026-12-20
+- PR: [#423](https://github.com/celestiary/web/pull/423)
+- Epic: [#118](https://github.com/celestiary/web/issues/118) Navigation, time and sharing
+- Permalink: none
+- Kind: fix
+
 ### Stars on the way from the homepage
 
 Flying from the homepage to a planet now shows the star field on the way. The exposure used to stay set for the Sun's

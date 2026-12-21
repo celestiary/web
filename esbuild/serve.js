@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import esbuild from 'esbuild'
-import config, {cesiumGuestConfig, detailWorkerConfig, layerConfig, skyConfig} from './common.js'
+import config, {cesiumGuestConfig, detailWorkerConfig, layerConfig, noiseWorkerConfig, skyConfig} from './common.js'
 import {createProxyServer} from './proxy.js'
 
 
@@ -21,6 +21,8 @@ await (await esbuild.context(cesiumGuestConfig)).watch()
 await (await esbuild.context(skyConfig)).watch()
 // The detail tiles' worker, into docs/cesium/ (common.js detailWorkerConfig).
 await (await esbuild.context(detailWorkerConfig)).watch()
+// The clouds' noise worker, into docs/clouds/ (common.js noiseWorkerConfig).
+await (await esbuild.context(noiseWorkerConfig)).watch()
 
 
 /**

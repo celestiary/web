@@ -10,6 +10,7 @@
  */
 export const PASSES = [
   {name: 'update', what: `the animation callback, camera and navigation: the frame before any rendering`},
+  {name: 'transition', what: `a travel's preparation on the way: shaders compiled and maps uploaded ahead (design/Transitions.md)`},
   {name: 'scene', what: `renderer.render(scene) into the scene buffer: bodies, stars, the Sun, the galaxy's composite`},
   {name: 'galaxy', what: `the Milky Way's march into its cached target, only when the view has changed`},
   {name: 'galaxies', what: `SPARC's galaxies (Galaxies.md): their levels of detail, map bakes, impostor and near marches`},

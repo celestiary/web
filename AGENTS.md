@@ -22,6 +22,7 @@ tried and dropped.
 |---|---|
 | What's planned, in what order, and cross-track decisions (data policy) | [ROADMAP.md](ROADMAP.md): [now / next / later](ROADMAP.md#now--next--later), [tracks](ROADMAP.md#tracks), [the galaxy plan](ROADMAP.md#the-galaxy-plan); epics are issues labelled [`epic`](https://github.com/celestiary/web/issues?q=is%3Aopen+label%3Aepic) |
 | Class hierarchy, scene graph, animation loop | DESIGN.md: [core classes](DESIGN.md#core-class-hierarchy), [scene graph](DESIGN.md#scene-graph-structure-per-planet), [animation loop](DESIGN.md#animation-loop) |
+| Scene changes with a lifecycle: a travel's destination prepared on the way (near surfaces, shaders compiled, maps uploaded), the scheduler's phases and budget, adding a preparer | [design/Transitions.md](design/Transitions.md) |
 | Units, frames, coordinates | DESIGN.md [coordinate system & scale](DESIGN.md#coordinate-system--scale); [js/permalink.md](js/permalink.md#coordinate-system) |
 | Camera, navigation, targeting (`goTo`, `setTarget`, keys) | DESIGN.md: [camera controls](DESIGN.md#camera-controls), [follow](DESIGN.md#follow), [navigation](DESIGN.md#navigation-goto-flow), [setTarget and lookAtTarget](DESIGN.md#settarget-lookattarget-c-key); the camera control, proposed: [design/UI.md](design/UI.md#the-camera-control-proposed) |
 | Rendering, overlays and the `v` visibility groups | DESIGN.md: [rendering techniques](DESIGN.md#rendering-techniques), [overlays & visibility groups](DESIGN.md#overlays--visibility-groups) |
@@ -604,6 +605,9 @@ tried and dropped.
     `?hdr=0`, no WebGL2 sync objects) stalling on the GPU's backlog.  `counts.syncCalls` and `syncByName` are the calls that
     round-trip to the GPU process (`getError`, `getParameter`,
     `readPixels` ...), where the CPU waits without GPU work.
+    `scene.transitions` is the last travels' preparation (design/Transitions.md):
+    each task's time and the `slow` frames on the way with the steps that ran
+    before them; ask for a snapshot taken right after a flight.
     `hold` is a frame waiting for a Cesium guest page's frame: wall time,
     the thread idle, outside the total (before it, `other` carried it).
     `cesium.shadow.<body>` is the second GL context, outside the total

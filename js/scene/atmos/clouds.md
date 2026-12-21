@@ -31,10 +31,14 @@ the noise, `cloudPhase.earth.json` the droplets' phase function from
   The noise is Schneider & Vos's (SIGGRAPH 2015, "The Real-Time
   Volumetric Cloudscapes of Horizon Zero Dawn"): a 128³ shape texture
   repeating every 12 km (Perlin dilated by Worley billows, equalised, and
-  Worley at three frequencies) and a 32³ detail texture every 1.5 km.  Built in JS a
-  slice a frame within a 6 ms budget (about a second of CPU on a laptop,
-  three here), so the shell holds until they are in, then eases over to
-  the volume in 1.5 s (`readiness`).
+  Worley at three frequencies) and a 32³ detail texture every 1.5 km.  Built in JS
+  in a worker (`noiseWorker.js`, about a second of CPU on a laptop, three
+  here; design/Transitions.md, "Off the travel's frames"), with the
+  jitter's blue-noise tile; where there's no worker, or with
+  `?cloudWorker=0`, here a slice a frame within a 6 ms budget, as before
+  (that budget was 6 ms of every frame through the first flight to
+  Earth).  The shell holds until they are in, then eases over to the
+  volume in 1.5 s (`readiness`).
 - **Type from the map's thickness.**  The map carries no cloud height, so
   the coarse coverage (its 128 km mip) picks the convective share: where
   the large-scale coverage is near 1 (thick, bright cloud over a wide
@@ -275,8 +279,8 @@ fades over the whole band as before.
 over whichever is there, as the shell does; `yarn parity`'s
 `earth-clouds-volume` view compares the two renders at 12 km over the
 Gulf on Katrina's day (CESIUM.md, parity check).  The script builds the
-noise textures at once (`CloudVolume.finish`) rather than within the
-frame loop's budget.
+noise textures at once (`CloudVolume.finish`, here, not waiting for the
+worker's) rather than within the frame loop's budget.
 
 ## Cost
 
